@@ -155,4 +155,39 @@
 
     <style name="RouterActivityThemeDark" parent="Base.RouterActivityThemeDark" />
 
+    <!-- Wind tunnel: the downloads page and the local player. Always dark, whatever theme is set
+         for the rest of the app. The colours match WindTunnelTheme.kt. -->
+    <style name="WindTunnelTheme" parent="Theme.AppCompat.NoActionBar">
+        <item name="colorPrimary">@color/wind_tunnel_deep</item>
+        <item name="colorPrimaryDark">@color/wind_tunnel_deep</item>
+        <item name="colorAccent">@color/wind_tunnel_coral</item>
+        <item name="android:windowBackground">@color/wind_tunnel_deep</item>
+        <item name="alertDialogTheme">@style/WindTunnelDialogTheme</item>
+    </style>
+
+    <!-- A sheet over whatever is on the screen; it draws its own shade and slides in by itself -->
+    <style name="WindTunnelSheetTheme" parent="Theme.AppCompat.NoActionBar">
+        <item name="colorAccent">@color/wind_tunnel_coral</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@style/WindTunnelSheetAnimation</item>
+    </style>
+
+    <style name="WindTunnelSheetAnimation">
+        <item name="android:windowEnterAnimation">@null</item>
+        <item name="android:windowExitAnimation">@android:anim/fade_out</item>
+    </style>
+
+    <style name="WindTunnelDialogTheme" parent="Theme.AppCompat.Dialog.Alert">
+        <item name="colorPrimary">@color/wind_tunnel_coral</item>
+        <item name="colorAccent">@color/wind_tunnel_coral</item>
+        <item name="android:windowBackground">@drawable/wind_tunnel_dialog</item>
+        <item name="android:textColorPrimary">@color/wind_tunnel_milk</item>
+        <item name="android:textColorAlertDialogListItem">@color/wind_tunnel_milk</item>
+        <item name="textColorAlertDialogListItem">@color/wind_tunnel_milk</item>
+    </style>
+
 </resources>

@@ -4,12 +4,15 @@
  */
 
 import com.android.build.api.dsl.ApplicationExtension
+import java.io.StringReader
+import java.util.Properties
 import java.util.regex.Pattern
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.android.legacy.kapt)
     alias(libs.plugins.google.ksp)
+    alias(libs.plugins.jetbrains.kotlin.compose)
     alias(libs.plugins.jetbrains.kotlin.parcelize)
     alias(libs.plugins.jetbrains.kotlinx.serialization)
     alias(libs.plugins.sonarqube)
@@ -31,13 +34,24 @@ kotlin {
     jvmToolchain(21)
 }
 
+// Release signing details live in keystore.properties in the project root. That file is git-ignored
+// and must never be committed. Without it (for example on CI) the release build is left unsigned.
+// Keys: storeFile (optional, default slipstream.jks), storePassword, keyAlias, keyPassword.
+val keystoreProps = Properties().apply {
+    providers.fileContents(rootProject.layout.projectDirectory.file("keystore.properties"))
+        .asText.orNull
+        ?.let { load(StringReader(it)) }
+}
+
 configure<ApplicationExtension> {
     signingConfigs {
-        create("release") {
-            storeFile = rootProject.file("slipstream.jks")
-            storePassword = "REMOVED"
-            keyAlias = "slipstream"
-            keyPassword = "REMOVED"
+        if (keystoreProps.containsKey("storePassword")) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProps.getProperty("storeFile", "slipstream.jks"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
         }
     }
 
@@ -81,7 +95,7 @@ configure<ApplicationExtension> {
         }
 
         release {
-            signingConfig = signingConfigs.getByName("release")
+            signingConfigs.findByName("release")?.let { signingConfig = it }
             resValue("string", "app_name", "Slipstream")
             isMinifyEnabled = true
             isShrinkResources = true
@@ -131,6 +145,7 @@ configure<ApplicationExtension> {
 
     buildFeatures {
         viewBinding = true
+        compose = true
         buildConfig = true
         resValues = true
     }
@@ -260,6 +275,13 @@ dependencies {
     implementation(libs.androidx.work.rxjava3)
     implementation(libs.google.android.material)
     implementation(libs.androidx.webkit)
+
+    // Jetpack Compose, for the redesigned screens (downloads, local player, download sheet)
+    implementation(libs.androidx.activity)
+    implementation(libs.jetbrains.compose.foundation)
+    implementation(libs.jetbrains.compose.material3)
+    implementation(libs.jetbrains.compose.runtime)
+    implementation(libs.jetbrains.compose.ui)
 
     // Coroutines interop
     implementation(libs.kotlinx.coroutines.rx3)

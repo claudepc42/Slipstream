@@ -84,4 +84,9 @@
 
     <color name="black">#000</color>
 
+    <!-- Wind tunnel, see WindTunnelTheme.kt -->
+    <color name="wind_tunnel_deep">#0A3F4A</color>
+    <color name="wind_tunnel_sheet">#0D4B56</color>
+    <color name="wind_tunnel_coral">#FF7F66</color>
+    <color name="wind_tunnel_milk">#F3EAD9</color>
 </resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- checksum algorithms, see us.shandian.giga.util.Utility -->
+    <item name="md5" type="id" />
+    <item name="sha1" type="id" />
+</resources>

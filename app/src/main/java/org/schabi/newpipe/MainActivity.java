@@ -77,7 +77,9 @@ import org.schabi.newpipe.fragments.MainFragment;
 import org.schabi.newpipe.fragments.detail.VideoDetailFragment;
 import org.schabi.newpipe.fragments.list.comments.CommentRepliesFragment;
 import org.schabi.newpipe.fragments.list.search.SearchFragment;
+import org.schabi.newpipe.local.bookmark.BookmarkFragment;
 import org.schabi.newpipe.local.feed.notifications.NotificationWorker;
+import org.schabi.newpipe.local.playlist.LocalPlaylistFragment;
 import org.schabi.newpipe.player.Player;
 import org.schabi.newpipe.player.event.OnKeyDownListener;
 import org.schabi.newpipe.player.helper.PlayerHolder;
@@ -475,6 +477,8 @@ public class MainActivity extends AppCompatActivity {
                 NavigationHelper.openDownloads(this);
             }
         }
+
+        updateBottomNavigation();
     }
 
     @Override
@@ -488,6 +492,9 @@ public class MainActivity extends AppCompatActivity {
             final String action = intent.getAction();
             if ((action != null && action.equals(Intent.ACTION_MAIN))
                     && intent.hasCategory(Intent.CATEGORY_LAUNCHER)) {
+                // Everything on top of this activity was just closed by the system, including the
+                // downloads page. Go back there unless something else is open, see onResume().
+                sNeedsDownloadRedirect = true;
                 return;
             }
         }
@@ -560,6 +567,9 @@ public class MainActivity extends AppCompatActivity {
         }
 
         if (getSupportFragmentManager().getBackStackEntryCount() == 1) {
+            if (wasOpenedFromDownloads()) {
+                NavigationHelper.openDownloads(this);
+            }
             finish();
         } else {
             super.onBackPressed();
@@ -692,8 +702,35 @@ public class MainActivity extends AppCompatActivity {
             }
             return false;
         });
-        // Visually pre-select Downloads to match the default screen opened in initFragments()
-        bottomNav.getMenu().findItem(R.id.nav_downloads).setChecked(true);
+    }
+
+    /**
+     * Marks the tab that matches what is on screen, without opening anything.
+     */
+    private void updateBottomNavigation() {
+        final Fragment fragment = getSupportFragmentManager()
+                .findFragmentById(R.id.fragment_holder);
+        final int tab;
+        if (fragment == null) {
+            // nothing opened yet: the downloads page is the default screen, see initFragments()
+            tab = R.id.nav_downloads;
+        } else if (fragment instanceof SearchFragment) {
+            tab = R.id.nav_search;
+        } else if (fragment instanceof BookmarkFragment
+                || fragment instanceof LocalPlaylistFragment) {
+            tab = R.id.nav_playlists;
+        } else {
+            return;
+        }
+        mainBinding.bottomNavigationView.getMenu().findItem(tab).setChecked(true);
+    }
+
+    /**
+     * @return whether the downloads page sent the user here, through the tabs at its bottom
+     */
+    private boolean wasOpenedFromDownloads() {
+        return getIntent() != null
+                && getIntent().getBooleanExtra(Constants.KEY_FROM_DOWNLOADS, false);
     }
 
     private void initFragments() {
@@ -703,8 +740,12 @@ public class MainActivity extends AppCompatActivity {
         StateSaver.clearStateFiles();
         if (getIntent() != null && getIntent().hasExtra(Constants.KEY_LINK_TYPE)) {
             if (getSupportFragmentManager().getBackStackEntryCount() == 0) {
-                openSearchAsHome();
+                NavigationHelper.openSearchFragmentBehindVideo(getSupportFragmentManager(),
+                        ServiceHelper.getSelectedServiceId(this));
             }
+            handleIntent(getIntent());
+        } else if (wasOpenedFromDownloads()) {
+            sNeedsDownloadRedirect = false;
             handleIntent(getIntent());
         } else {
             // Downloads is the default home screen
@@ -796,6 +837,9 @@ public class MainActivity extends AppCompatActivity {
                         getSupportFragmentManager(),
                         serviceId,
                         searchString);
+
+            } else if (intent.hasExtra(Constants.KEY_OPEN_PLAYLISTS)) {
+                NavigationHelper.openBookmarksFragment(getSupportFragmentManager());
 
             } else {
                 NavigationHelper.gotoMainFragment(getSupportFragmentManager());

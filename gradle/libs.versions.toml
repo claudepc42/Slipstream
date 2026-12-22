@@ -15,6 +15,7 @@ autoservice-zacsweers = "1.2.0"
 bridge = "v2.0.2"
 browser = "1.10.0"
 cardview = "1.0.0"
+cast-framework = "21.5.0"
 checkstyle = "13.8.0" # See https://github.com/checkstyle/checkstyle/issues/21175
 coil = "3.6.3"
 compose = "1.12.1"
@@ -48,6 +49,7 @@ material3 = "1.11.0-alpha07"
 media = "1.7.1"
 mockitoCore = "5.24.0"
 multiplatform = "1.12.2"
+nanohttpd = "2.3.1"
 navigation3 = "1.1.2"
 okhttp = "5.5.0"
 phoenix = "3.0.0"
@@ -80,8 +82,6 @@ viewpager2 = "1.1.0"
 webkit = "1.15.0" # New versions require minSdk 24
 work = "2.11.2" # New versions require minSdk 24
 zxing-android-embedded = "4.3.0"
-cast-framework = "21.5.0"
-nanohttpd = "2.3.1"
 
 [libraries]
 acra-core = { module = "ch.acra:acra-core", version.ref = "acra" }
@@ -124,6 +124,8 @@ facebook-stetho-core = { module = "com.facebook.stetho:stetho", version.ref = "s
 facebook-stetho-okhttp3 = { module = "com.facebook.stetho:stetho-okhttp3", version.ref = "stetho" }
 google-android-material = { module = "com.google.android.material:material", version.ref = "material" }
 google-autoservice-annotations = { module = "com.google.auto.service:auto-service-annotations", version.ref = "autoservice-google" }
+google-cast-framework = { module = "com.google.android.gms:play-services-cast-framework", version.ref = "cast-framework" }
+google-exoplayer-cast = { module = "com.google.android.exoplayer:extension-cast", version.ref = "exoplayer" }
 google-exoplayer-core = { module = "com.google.android.exoplayer:exoplayer-core", version.ref = "exoplayer" }
 google-exoplayer-dash = { module = "com.google.android.exoplayer:exoplayer-dash", version.ref = "exoplayer" }
 google-exoplayer-database = { module = "com.google.android.exoplayer:exoplayer-database", version.ref = "exoplayer" }
@@ -131,11 +133,8 @@ google-exoplayer-datasource = { module = "com.google.android.exoplayer:exoplayer
 google-exoplayer-hls = { module = "com.google.android.exoplayer:exoplayer-hls", version.ref = "exoplayer" }
 google-exoplayer-mediasession = { module = "com.google.android.exoplayer:extension-mediasession", version.ref = "exoplayer" }
 google-exoplayer-smoothstreaming = { module = "com.google.android.exoplayer:exoplayer-smoothstreaming", version.ref = "exoplayer" }
-google-exoplayer-cast = { module = "com.google.android.exoplayer:extension-cast", version.ref = "exoplayer" }
 google-exoplayer-ui = { module = "com.google.android.exoplayer:exoplayer-ui", version.ref = "exoplayer" }
-google-cast-framework = { module = "com.google.android.gms:play-services-cast-framework", version.ref = "cast-framework" }
 google-mediarouter = { module = "androidx.mediarouter:mediarouter", version = "1.7.0" }
-nanohttpd = { module = "org.nanohttpd:nanohttpd", version.ref = "nanohttpd" }
 jakewharton-phoenix = { module = "com.jakewharton:process-phoenix", version.ref = "phoenix" }
 jakewharton-rxbinding = { module = "com.jakewharton.rxbinding4:rxbinding", version.ref = "rxbinding" }
 jetbrains-compose-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "multiplatform" }
@@ -164,6 +163,7 @@ lisawray-groupie-core = { module = "com.github.lisawray.groupie:groupie", versio
 lisawray-groupie-viewbinding = { module = "com.github.lisawray.groupie:groupie-viewbinding", version.ref = "groupie" }
 livefront-bridge = { module = "com.github.livefront:bridge", version.ref = "bridge" }
 mockito-core = { module = "org.mockito:mockito-core", version.ref = "mockitoCore" }
+nanohttpd = { module = "org.nanohttpd:nanohttpd", version.ref = "nanohttpd" }
 newpipe-extractor = { module = "com.github.TeamNewPipe:NewPipeExtractor", version.ref = "teamnewpipe-newpipe-extractor" }
 newpipe-filepicker = { module = "com.github.TeamNewPipe:NoNonsense-FilePicker", version.ref = "teamnewpipe-filepicker" }
 newpipe-nanojson = { module = "com.github.TeamNewPipe:nanojson", version.ref = "teamnewpipe-nanojson" }

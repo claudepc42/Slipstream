@@ -12,8 +12,6 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 
-import com.google.android.exoplayer2.util.Util;
-
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.streams.io.SharpInputStream;
 import org.schabi.newpipe.streams.io.StoredFileHelper;
@@ -29,7 +27,8 @@ import java.io.Serializable;
 import java.net.HttpURLConnection;
 import java.util.Locale;
 
-import okio.ByteString;
+import okio.HashingSink;
+import okio.Okio;
 
 public class Utility {
 
@@ -193,16 +192,13 @@ public class Utility {
 
     public static String checksum(final StoredFileHelper source, final int algorithmId)
             throws IOException {
-        ByteString byteString;
-        try (var inputStream = new SharpInputStream(source.getStream())) {
-            byteString = ByteString.of(Util.toByteArray(inputStream));
+        final HashingSink sink = algorithmId == R.id.md5
+                ? HashingSink.md5(Okio.blackhole()) : HashingSink.sha1(Okio.blackhole());
+        // read piece by piece, videos do not fit into memory
+        try (var input = Okio.buffer(Okio.source(new SharpInputStream(source.getStream())))) {
+            input.readAll(sink);
         }
-        if (algorithmId == R.id.md5) {
-            byteString = byteString.md5();
-        } else if (algorithmId == R.id.sha1) {
-            byteString = byteString.sha1();
-        }
-        return byteString.hex();
+        return sink.hash().hex();
     }
 
     @SuppressWarnings("ResultOfMethodCallIgnored")

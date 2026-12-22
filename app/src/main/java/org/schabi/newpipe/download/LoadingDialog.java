@@ -1,7 +1,7 @@
 package org.schabi.newpipe.download;
 
+import android.content.DialogInterface;
 import android.os.Bundle;
-import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -9,21 +9,22 @@ import android.view.ViewGroup;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.StringRes;
-import androidx.appcompat.widget.Toolbar;
 import androidx.fragment.app.DialogFragment;
 
-import org.schabi.newpipe.MainActivity;
 import org.schabi.newpipe.R;
-import org.schabi.newpipe.databinding.DownloadLoadingDialogBinding;
+import org.schabi.newpipe.RouterActivity;
 
 /**
  * This class contains a dialog which shows a loading indicator and has a customizable title.
  */
 public class LoadingDialog extends DialogFragment {
-    private static final String TAG = "LoadingDialog";
-    private static final boolean DEBUG = MainActivity.DEBUG;
-    private DownloadLoadingDialogBinding dialogLoadingBinding;
-    private final @StringRes int title;
+    private static final String ARGUMENT_TITLE = "title";
+
+    /**
+     * Only for the system, which re-creates the dialog when the screen turns.
+     */
+    public LoadingDialog() {
+    }
 
     /**
      * Create a new LoadingDialog.
@@ -34,20 +35,18 @@ public class LoadingDialog extends DialogFragment {
      *     Use {@code show()} to display the dialog to the user.
      * </p>
      *
-     * @param title an informative title shown in the dialog's toolbar
+     * @param title an informative title shown below the loading indicator
      */
     public LoadingDialog(final @StringRes int title) {
-        this.title = title;
+        final Bundle arguments = new Bundle();
+        arguments.putInt(ARGUMENT_TITLE, title);
+        setArguments(arguments);
     }
 
     @Override
     public void onCreate(@Nullable final Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        if (DEBUG) {
-            Log.d(TAG, "onCreate() called with: "
-                    + "savedInstanceState = [" + savedInstanceState + "]");
-        }
-        this.setCancelable(false);
+        setStyle(STYLE_NO_FRAME, R.style.WindTunnelSheetTheme);
     }
 
     @Override
@@ -55,33 +54,28 @@ public class LoadingDialog extends DialogFragment {
             @NonNull final LayoutInflater inflater,
             final ViewGroup container,
             final Bundle savedInstanceState) {
-        if (DEBUG) {
-            Log.d(TAG, "onCreateView() called with: "
-                    + "inflater = [" + inflater + "], container = [" + container + "], "
-                    + "savedInstanceState = [" + savedInstanceState + "]");
-        }
-        return inflater.inflate(R.layout.download_loading_dialog, container);
+        return DownloadSheets.loading(this, requireArguments().getInt(ARGUMENT_TITLE),
+                this::cancelLoading);
     }
 
     @Override
-    public void onViewCreated(@NonNull final View view, @Nullable final Bundle savedInstanceState) {
-        super.onViewCreated(view, savedInstanceState);
-        dialogLoadingBinding = DownloadLoadingDialogBinding.bind(view);
-        initToolbar(dialogLoadingBinding.toolbarLayout.toolbar);
-    }
-
-    private void initToolbar(final Toolbar toolbar) {
-        if (DEBUG) {
-            Log.d(TAG, "initToolbar() called with: toolbar = [" + toolbar + "]");
-        }
-        toolbar.setTitle(requireContext().getString(title));
-        toolbar.setNavigationOnClickListener(v -> dismiss());
-
+    public void onStart() {
+        super.onStart();
+        DownloadSheets.fillScreen(getDialog());
     }
 
     @Override
-    public void onDestroyView() {
-        dialogLoadingBinding = null;
-        super.onDestroyView();
+    public void onCancel(@NonNull final DialogInterface dialog) {
+        super.onCancel(dialog);
+        cancelLoading();
+    }
+
+    private void cancelLoading() {
+        if (getActivity() instanceof RouterActivity) {
+            // it only exists for the shared link that is being loaded
+            requireActivity().finish();
+        } else {
+            dismissAllowingStateLoss();
+        }
     }
 }

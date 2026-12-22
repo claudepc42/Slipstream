@@ -17,6 +17,9 @@ object WatchProgressHelper {
     const val PREFS_POSITION_PREFIX = "local_player_progress_"
     const val PREFS_DURATION_PREFIX = "local_player_duration_"
 
+    /** When a video was last watched, in milliseconds since the epoch. */
+    const val PREFS_WATCHED_AT_PREFIX = "local_player_watched_at_"
+
     fun extractYouTubeVideoId(url: String?): String? {
         if (url == null) return null
         return YOUTUBE_ID_REGEX.find(url)?.groupValues?.get(1)
@@ -26,6 +29,11 @@ object WatchProgressHelper {
 
     fun thumbnailUrlForId(videoId: String): String {
         return "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+    }
+
+    /** Sharper, but missing for some videos: be ready to fall back to [thumbnailUrlForId]. */
+    fun largeThumbnailUrlForId(videoId: String): String {
+        return "https://i.ytimg.com/vi/$videoId/maxresdefault.jpg"
     }
 
     /**

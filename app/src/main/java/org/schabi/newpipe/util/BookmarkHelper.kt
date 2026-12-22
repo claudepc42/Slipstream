@@ -32,11 +32,9 @@ object BookmarkHelper {
         saveList(prefs, key, list)
     }
 
-    fun prevBookmark(context: Context, videoKey: String, currentMs: Long): Long? =
-        getBookmarks(context, videoKey).filter { it < currentMs - 2000 }.maxOrNull()
+    fun prevBookmark(context: Context, videoKey: String, currentMs: Long): Long? = getBookmarks(context, videoKey).filter { it < currentMs - 2000 }.maxOrNull()
 
-    fun nextBookmark(context: Context, videoKey: String, currentMs: Long): Long? =
-        getBookmarks(context, videoKey).filter { it > currentMs + 2000 }.minOrNull()
+    fun nextBookmark(context: Context, videoKey: String, currentMs: Long): Long? = getBookmarks(context, videoKey).filter { it > currentMs + 2000 }.minOrNull()
 
     private fun loadList(prefs: SharedPreferences, key: String): List<Long> {
         val str = prefs.getString(key, "") ?: return emptyList()

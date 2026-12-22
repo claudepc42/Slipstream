@@ -12,6 +12,11 @@ const val KEY_URL = "key_url"
 const val KEY_TITLE = "key_title"
 const val KEY_LINK_TYPE = "key_link_type"
 const val KEY_OPEN_SEARCH = "key_open_search"
+const val KEY_OPEN_PLAYLISTS = "key_open_playlists"
+
+/** Set when a tab of the downloads page opened the main activity, so that "back" returns there. */
+const val KEY_FROM_DOWNLOADS = "key_from_downloads"
+
 const val KEY_SEARCH_STRING = "key_search_string"
 
 const val KEY_THEME_CHANGE = "key_theme_change"

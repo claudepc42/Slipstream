@@ -16,24 +16,19 @@ import android.os.IBinder;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.LayoutInflater;
-import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.AdapterView;
-import android.widget.RadioGroup;
-import android.widget.SeekBar;
 import android.widget.Toast;
 
 import androidx.activity.result.ActivityResult;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult;
-import androidx.annotation.IdRes;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.StringRes;
 import androidx.appcompat.app.AlertDialog;
-import androidx.appcompat.widget.Toolbar;
 import androidx.collection.SparseArrayCompat;
+import androidx.core.os.BundleCompat;
 import androidx.documentfile.provider.DocumentFile;
 import androidx.fragment.app.DialogFragment;
 import androidx.preference.PreferenceManager;
@@ -44,7 +39,7 @@ import com.nononsenseapps.filepicker.Utils;
 
 import org.schabi.newpipe.MainActivity;
 import org.schabi.newpipe.R;
-import org.schabi.newpipe.databinding.DownloadDialogBinding;
+import org.schabi.newpipe.RouterActivity;
 import org.schabi.newpipe.error.ErrorInfo;
 import org.schabi.newpipe.error.ErrorUtil;
 import org.schabi.newpipe.error.UserAction;
@@ -56,30 +51,26 @@ import org.schabi.newpipe.extractor.stream.Stream;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
 import org.schabi.newpipe.extractor.stream.SubtitlesStream;
 import org.schabi.newpipe.extractor.stream.VideoStream;
+import org.schabi.newpipe.qr.QrPresetSelector;
 import org.schabi.newpipe.settings.NewPipeSettings;
 import org.schabi.newpipe.streams.io.NoFileManagerSafeGuard;
 import org.schabi.newpipe.streams.io.StoredDirectoryHelper;
 import org.schabi.newpipe.streams.io.StoredFileHelper;
-import org.schabi.newpipe.util.AudioTrackAdapter;
 import org.schabi.newpipe.util.AudioTrackAdapter.AudioTracksWrapper;
 import org.schabi.newpipe.util.FilePickerActivityHelper;
 import org.schabi.newpipe.util.FilenameUtils;
 import org.schabi.newpipe.util.ListHelper;
 import org.schabi.newpipe.util.PermissionHelper;
 import org.schabi.newpipe.util.SecondaryStreamHelper;
-import org.schabi.newpipe.util.SimpleOnSeekBarChangeListener;
 import org.schabi.newpipe.util.StreamItemAdapter;
 import org.schabi.newpipe.util.StreamItemAdapter.StreamInfoWrapper;
 import org.schabi.newpipe.util.SubtitleHelper;
-import org.schabi.newpipe.util.ThemeHelper;
 
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Objects;
-import java.util.Optional;
 
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import us.shandian.giga.get.MissionRecoveryInfo;
@@ -89,9 +80,15 @@ import us.shandian.giga.service.DownloadManagerService;
 import us.shandian.giga.service.DownloadManagerService.DownloadManagerBinder;
 import us.shandian.giga.service.MissionState;
 
-public class DownloadDialog extends DialogFragment
-        implements RadioGroup.OnCheckedChangeListener, AdapterView.OnItemSelectedListener {
+/**
+ * Lets the user choose what to download of a video and starts the download. This class decides
+ * where files go and what happens to existing ones; {@link DownloadSheets} draws the sheet.
+ */
+public class DownloadDialog extends DialogFragment implements DownloadSheetEvents {
     private static final String TAG = "DialogFragment";
+    private static final String KEY_KIND = "sheet_kind";
+    private static final String KEY_FILE_NAME = "sheet_file_name";
+    private static final String KEY_SAVE_CAPTIONS = "sheet_save_captions";
     private static final boolean DEBUG = MainActivity.DEBUG;
 
     @State
@@ -116,18 +113,23 @@ public class DownloadDialog extends DialogFragment
     private StoredDirectoryHelper mainStorageAudio = null;
     private StoredDirectoryHelper mainStorageVideo = null;
     private DownloadManager downloadManager = null;
-    private MenuItem okButton = null;
     private Context context = null;
     private boolean askForSavePath;
 
-    private AudioTrackAdapter audioTrackAdapter;
+    // QR quick-download preset, see setQrPreset(). Not saved across a re-created dialog.
+    private boolean qrPresetActive = false;
+    private boolean qrPresetAudio = false;
+    private int qrPresetQuality = 0;
+    private boolean qrPresetApplied = false;
+    private boolean qrPresetStarted = false;
+
     private StreamItemAdapter<AudioStream, Stream> audioStreamsAdapter;
     private StreamItemAdapter<VideoStream, AudioStream> videoStreamsAdapter;
     private StreamItemAdapter<SubtitlesStream, Stream> subtitleStreamsAdapter;
 
     private final CompositeDisposable disposables = new CompositeDisposable();
 
-    private DownloadDialogBinding dialogBinding;
+    private DownloadSheetState sheet;
 
     private SharedPreferences prefs;
 
@@ -192,6 +194,20 @@ public class DownloadDialog extends DialogFragment
         this.selectedVideoIndex = ListHelper.getDefaultResolutionIndex(context, videoStreams);
     }
 
+    /**
+     * Use a QR quick-download preset: preselect the matching stream and start the download as
+     * soon as the download service is connected. If the preset's kind of stream is not available
+     * the dialog opens as usual and nothing starts by itself. Call before showing the dialog.
+     *
+     * @param audio   true for an audio-only download, false for video
+     * @param quality target video height in pixels, or target audio bitrate in kbit/s
+     */
+    public void setQrPreset(final boolean audio, final int quality) {
+        this.qrPresetActive = true;
+        this.qrPresetAudio = audio;
+        this.qrPresetQuality = quality;
+    }
+
 
     /*//////////////////////////////////////////////////////////////////////////
     // Android lifecycle
@@ -215,12 +231,13 @@ public class DownloadDialog extends DialogFragment
         // dialog is being dismissed in onViewCreated()
         context = getContext();
 
-        setStyle(STYLE_NO_TITLE, ThemeHelper.getDialogTheme(context));
+        setStyle(STYLE_NO_FRAME, R.style.WindTunnelSheetTheme);
         Bridge.restoreInstanceState(this, savedInstanceState);
+        prefs = PreferenceManager.getDefaultSharedPreferences(context);
 
-        this.audioTrackAdapter = new AudioTrackAdapter(wrappedAudioTracks);
         this.subtitleStreamsAdapter = new StreamItemAdapter<>(wrappedSubtitleStreams);
         updateSecondaryStreams();
+        setupSheet(savedInstanceState);
 
         final Intent intent = new Intent(context, DownloadManagerService.class);
         context.startService(intent);
@@ -235,7 +252,12 @@ public class DownloadDialog extends DialogFragment
                 downloadManager = mgr.getDownloadManager();
                 askForSavePath = mgr.askForSavePath();
 
-                okButton.setEnabled(true);
+                sheet.setReady(true);
+
+                if (qrPresetApplied && !qrPresetStarted) {
+                    qrPresetStarted = true;
+                    prepareSelectedDownload();
+                }
 
                 context.unbindService(this);
             }
@@ -284,79 +306,17 @@ public class DownloadDialog extends DialogFragment
     public View onCreateView(@NonNull final LayoutInflater inflater,
                              final ViewGroup container,
                              final Bundle savedInstanceState) {
-        if (DEBUG) {
-            Log.d(TAG, "onCreateView() called with: "
-                    + "inflater = [" + inflater + "], container = [" + container + "], "
-                    + "savedInstanceState = [" + savedInstanceState + "]");
+        if (context == null) {
+            // the dialog is being dismissed, see the call to dismiss() in onCreate()
+            return new View(requireContext());
         }
-        return inflater.inflate(R.layout.download_dialog, container);
+        return DownloadSheets.download(this, sheet, this);
     }
 
     @Override
-    public void onViewCreated(@NonNull final View view,
-                              @Nullable final Bundle savedInstanceState) {
-        super.onViewCreated(view, savedInstanceState);
-        dialogBinding = DownloadDialogBinding.bind(view);
-        if (context == null) {
-            return; // the dialog is being dismissed, see the call to dismiss() in onCreate()
-        }
-
-        dialogBinding.fileName.setText(FilenameUtils.createFilename(getContext(),
-                currentInfo.getName()));
-        selectedAudioIndex = ListHelper.getDefaultAudioFormat(getContext(),
-                getWrappedAudioStreams().getStreamsList());
-
-        selectedSubtitleIndex = getSubtitleIndexBy(subtitleStreamsAdapter.getAll());
-
-        dialogBinding.qualitySpinner.setOnItemSelectedListener(this);
-        dialogBinding.audioStreamSpinner.setOnItemSelectedListener(this);
-        dialogBinding.audioTrackSpinner.setOnItemSelectedListener(this);
-        dialogBinding.videoAudioGroup.setOnCheckedChangeListener(this);
-
-        initToolbar(dialogBinding.toolbarLayout.toolbar);
-        setupDownloadOptions();
-
-        prefs = PreferenceManager.getDefaultSharedPreferences(requireContext());
-
-        final int threads = prefs.getInt(getString(R.string.default_download_threads), 3);
-        dialogBinding.threadsCount.setText(String.valueOf(threads));
-        dialogBinding.threads.setProgress(threads - 1);
-        dialogBinding.threads.setOnSeekBarChangeListener(new SimpleOnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(@NonNull final SeekBar seekbar,
-                                          final int progress,
-                                          final boolean fromUser) {
-                final int newProgress = progress + 1;
-                prefs.edit().putInt(getString(R.string.default_download_threads), newProgress)
-                        .apply();
-                dialogBinding.threadsCount.setText(String.valueOf(newProgress));
-            }
-        });
-
-        fetchStreamsSize();
-    }
-
-    private void initToolbar(final Toolbar toolbar) {
-        if (DEBUG) {
-            Log.d(TAG, "initToolbar() called with: toolbar = [" + toolbar + "]");
-        }
-
-        toolbar.setTitle(R.string.download_dialog_title);
-        toolbar.setNavigationIcon(R.drawable.ic_arrow_back);
-        toolbar.inflateMenu(R.menu.dialog_url);
-        toolbar.setNavigationOnClickListener(v -> dismiss());
-        toolbar.setNavigationContentDescription(R.string.cancel);
-
-        okButton = toolbar.getMenu().findItem(R.id.okay);
-        okButton.setEnabled(false); // disable until the download service connection is done
-
-        toolbar.setOnMenuItemClickListener(item -> {
-            if (item.getItemId() == R.id.okay) {
-                prepareSelectedDownload();
-                return true;
-            }
-            return false;
-        });
+    public void onStart() {
+        super.onStart();
+        DownloadSheets.fillScreen(getDialog());
     }
 
     @Override
@@ -366,136 +326,140 @@ public class DownloadDialog extends DialogFragment
     }
 
     @Override
-    public void onDestroyView() {
-        dialogBinding = null;
-        super.onDestroyView();
-    }
-
-    @Override
     public void onSaveInstanceState(@NonNull final Bundle outState) {
         super.onSaveInstanceState(outState);
+        if (sheet != null) {
+            selectedCompanionSubtitleIndex = sheet.getSelectedCaptions();
+            outState.putSerializable(KEY_KIND, sheet.getKind());
+            outState.putString(KEY_FILE_NAME, sheet.getFileName());
+            outState.putBoolean(KEY_SAVE_CAPTIONS, sheet.getSaveCaptions());
+        }
         Bridge.saveInstanceState(this, outState);
     }
 
 
     /*//////////////////////////////////////////////////////////////////////////
-    // Video, audio and subtitle spinners
+    // What the sheet shows
     //////////////////////////////////////////////////////////////////////////*/
+
+    /**
+     * Fill the sheet with what the video offers, and with the choices made before the dialog was
+     * re-created, if it was.
+     *
+     * @param savedInstanceState the choices from before, or null for a new dialog
+     */
+    private void setupSheet(@Nullable final Bundle savedInstanceState) {
+        sheet = new DownloadSheetState(currentInfo);
+        sheet.setCanOpenWith(getActivity() instanceof RouterActivity);
+        sheet.setThreads(prefs.getInt(getString(R.string.default_download_threads), 3));
+        sheet.setAudioTracks(DownloadOptions.audioTrackNames(context, wrappedAudioTracks));
+        sheet.setSelectedAudioTrack(selectedAudioTrackIndex);
+        sheet.setCaptionLanguages(DownloadOptions.captionNames(context, wrappedSubtitleStreams));
+
+        if (savedInstanceState == null) {
+            sheet.setFileName(FilenameUtils.createFilename(context, currentInfo.getName()));
+            selectedAudioIndex = ListHelper.getDefaultAudioFormat(context,
+                    getWrappedAudioStreams().getStreamsList());
+            selectedSubtitleIndex = getSubtitleIndexBy(subtitleStreamsAdapter.getAll());
+            selectedCompanionSubtitleIndex = selectedSubtitleIndex;
+        } else {
+            sheet.setFileName(savedInstanceState.getString(KEY_FILE_NAME, ""));
+            sheet.setSaveCaptions(savedInstanceState.getBoolean(KEY_SAVE_CAPTIONS));
+        }
+        sheet.setSelectedCaptions(selectedCompanionSubtitleIndex);
+
+        final DownloadKind previousKind = savedInstanceState == null ? null
+                : BundleCompat.getSerializable(savedInstanceState, KEY_KIND, DownloadKind.class);
+        setupKinds(previousKind);
+        fetchStreamsSize();
+    }
+
+    /**
+     * Find out whether there is video, audio and captions, and which of them to start with.
+     *
+     * @param previousKind what was chosen before the dialog was re-created, if it was
+     */
+    private void setupKinds(@Nullable final DownloadKind previousKind) {
+        final List<DownloadKind> kinds = new ArrayList<>();
+        if (videoStreamsAdapter.getCount() > 0) {
+            kinds.add(DownloadKind.VIDEO);
+        }
+        if (audioStreamsAdapter.getCount() > 0) {
+            kinds.add(DownloadKind.AUDIO);
+        }
+        if (subtitleStreamsAdapter.getCount() > 0) {
+            kinds.add(DownloadKind.CAPTIONS);
+        }
+        sheet.setKinds(kinds);
+
+        final DownloadKind lastUsedKind = getLastUsedKind();
+        if (previousKind != null && kinds.contains(previousKind)) {
+            onKindChosen(previousKind);
+        } else if (qrPresetActive && qrPresetAudio && kinds.contains(DownloadKind.AUDIO)) {
+            selectedAudioIndex = QrPresetSelector.pickAudioIndex(
+                    getWrappedAudioStreams().getStreamsList(), qrPresetQuality);
+            onKindChosen(DownloadKind.AUDIO);
+            qrPresetApplied = true;
+        } else if (qrPresetActive && !qrPresetAudio && kinds.contains(DownloadKind.VIDEO)) {
+            selectedVideoIndex = QrPresetSelector.pickVideoIndex(
+                    wrappedVideoStreams.getStreamsList(), qrPresetQuality);
+            onKindChosen(DownloadKind.VIDEO);
+            qrPresetApplied = true;
+        } else if (kinds.contains(lastUsedKind)) {
+            onKindChosen(lastUsedKind);
+        } else if (!kinds.isEmpty()) {
+            onKindChosen(kinds.get(0));
+        } else {
+            Toast.makeText(context, R.string.no_streams_available_download,
+                    Toast.LENGTH_SHORT).show();
+            dismiss();
+        }
+    }
+
+    @NonNull
+    private DownloadKind getLastUsedKind() {
+        final String lastUsed = prefs.getString(getString(R.string.last_used_download_type),
+                getString(R.string.last_download_type_video_key));
+        if (lastUsed.equals(getString(R.string.last_download_type_audio_key))) {
+            return DownloadKind.AUDIO;
+        } else if (lastUsed.equals(getString(R.string.last_download_type_subtitle_key))) {
+            return DownloadKind.CAPTIONS;
+        } else {
+            return DownloadKind.VIDEO;
+        }
+    }
+
+    /**
+     * Show the streams of the chosen kind, with their sizes as far as they are known.
+     */
+    private void showOptions() {
+        if (sheet.getKind() == DownloadKind.VIDEO) {
+            sheet.setOptions(DownloadOptions.ofVideo(wrappedVideoStreams,
+                    index -> videoStreamsAdapter.getAllSecondary().get(index)));
+            sheet.setSelectedOption(selectedVideoIndex);
+        } else if (sheet.getKind() == DownloadKind.AUDIO) {
+            sheet.setOptions(DownloadOptions.ofAudio(context, getWrappedAudioStreams()));
+            sheet.setSelectedOption(selectedAudioIndex);
+        } else if (sheet.getKind() == DownloadKind.CAPTIONS) {
+            sheet.setOptions(DownloadOptions.ofCaptions(context, wrappedSubtitleStreams));
+            sheet.setSelectedOption(selectedSubtitleIndex);
+        }
+    }
 
     private void fetchStreamsSize() {
         disposables.clear();
         disposables.add(StreamInfoWrapper.fetchMoreInfoForWrapper(wrappedVideoStreams)
-                .subscribe(result -> {
-                    if (dialogBinding.videoAudioGroup.getCheckedRadioButtonId()
-                            == R.id.video_button) {
-                        setupVideoSpinner();
-                    }
-                }, throwable -> ErrorUtil.showSnackbar(context,
+                .subscribe(result -> showOptions(), throwable -> ErrorUtil.showSnackbar(context,
                         new ErrorInfo(throwable, UserAction.DOWNLOAD_OPEN_DIALOG,
                                 "Downloading video stream size", currentInfo))));
         disposables.add(StreamInfoWrapper.fetchMoreInfoForWrapper(getWrappedAudioStreams())
-                .subscribe(result -> {
-                    if (dialogBinding.videoAudioGroup.getCheckedRadioButtonId()
-                            == R.id.audio_button) {
-                        setupAudioSpinner();
-                    }
-                }, throwable -> ErrorUtil.showSnackbar(context,
+                .subscribe(result -> showOptions(), throwable -> ErrorUtil.showSnackbar(context,
                         new ErrorInfo(throwable, UserAction.DOWNLOAD_OPEN_DIALOG,
                                 "Downloading audio stream size", currentInfo))));
         disposables.add(StreamInfoWrapper.fetchMoreInfoForWrapper(wrappedSubtitleStreams)
-                .subscribe(result -> {
-                    if (dialogBinding.videoAudioGroup.getCheckedRadioButtonId()
-                            == R.id.subtitle_button) {
-                        setupSubtitleSpinner();
-                    }
-                }, throwable -> ErrorUtil.showSnackbar(context,
+                .subscribe(result -> showOptions(), throwable -> ErrorUtil.showSnackbar(context,
                         new ErrorInfo(throwable, UserAction.DOWNLOAD_OPEN_DIALOG,
                                 "Downloading subtitle stream size", currentInfo))));
-    }
-
-    private void setupAudioTrackSpinner() {
-        if (getContext() == null) {
-            return;
-        }
-
-        dialogBinding.audioTrackSpinner.setAdapter(audioTrackAdapter);
-        dialogBinding.audioTrackSpinner.setSelection(selectedAudioTrackIndex);
-    }
-
-    private void setupAudioSpinner() {
-        if (getContext() == null) {
-            return;
-        }
-
-        dialogBinding.qualitySpinner.setVisibility(View.GONE);
-        setRadioButtonsState(true);
-        dialogBinding.audioStreamSpinner.setAdapter(audioStreamsAdapter);
-        dialogBinding.audioStreamSpinner.setSelection(selectedAudioIndex);
-        dialogBinding.audioStreamSpinner.setVisibility(View.VISIBLE);
-        dialogBinding.audioTrackSpinner.setVisibility(
-                wrappedAudioTracks.size() > 1 ? View.VISIBLE : View.GONE);
-        dialogBinding.audioTrackPresentInVideoText.setVisibility(View.GONE);
-        dialogBinding.downloadCaptionsLayout.setVisibility(View.GONE);
-    }
-
-    private void setupVideoSpinner() {
-        if (getContext() == null) {
-            return;
-        }
-
-        dialogBinding.qualitySpinner.setAdapter(videoStreamsAdapter);
-        dialogBinding.qualitySpinner.setSelection(selectedVideoIndex);
-        dialogBinding.qualitySpinner.setVisibility(View.VISIBLE);
-        setRadioButtonsState(true);
-        dialogBinding.audioStreamSpinner.setVisibility(View.GONE);
-        onVideoStreamSelected();
-
-        // Show "Also download captions" row if subtitles are available
-        if (subtitleStreamsAdapter.getCount() > 0) {
-            dialogBinding.downloadCaptionsLayout.setVisibility(View.VISIBLE);
-            dialogBinding.captionsLanguageSpinner.setAdapter(subtitleStreamsAdapter);
-            dialogBinding.captionsLanguageSpinner.setSelection(selectedCompanionSubtitleIndex);
-            dialogBinding.downloadCaptionsCheckbox.setOnCheckedChangeListener(
-                    (btn, checked) -> dialogBinding.captionsLanguageSpinner.setVisibility(
-                            checked ? View.VISIBLE : View.GONE));
-            // keep spinner selection in sync
-            dialogBinding.captionsLanguageSpinner.setOnItemSelectedListener(
-                    new AdapterView.OnItemSelectedListener() {
-                        @Override
-                        public void onItemSelected(final AdapterView<?> p,
-                                                   final View v, final int pos, final long id) {
-                            selectedCompanionSubtitleIndex = pos;
-                        }
-                        @Override
-                        public void onNothingSelected(final AdapterView<?> p) { }
-                    });
-        } else {
-            dialogBinding.downloadCaptionsLayout.setVisibility(View.GONE);
-        }
-    }
-
-    private void onVideoStreamSelected() {
-        final boolean isVideoOnly = videoStreamsAdapter.getItem(selectedVideoIndex).isVideoOnly();
-
-        dialogBinding.audioTrackSpinner.setVisibility(
-                isVideoOnly && wrappedAudioTracks.size() > 1 ? View.VISIBLE : View.GONE);
-        dialogBinding.audioTrackPresentInVideoText.setVisibility(
-                !isVideoOnly && wrappedAudioTracks.size() > 1 ? View.VISIBLE : View.GONE);
-    }
-
-    private void setupSubtitleSpinner() {
-        if (getContext() == null) {
-            return;
-        }
-
-        dialogBinding.qualitySpinner.setAdapter(subtitleStreamsAdapter);
-        dialogBinding.qualitySpinner.setSelection(selectedSubtitleIndex);
-        dialogBinding.qualitySpinner.setVisibility(View.VISIBLE);
-        setRadioButtonsState(true);
-        dialogBinding.audioStreamSpinner.setVisibility(View.GONE);
-        dialogBinding.audioTrackSpinner.setVisibility(View.GONE);
-        dialogBinding.audioTrackPresentInVideoText.setVisibility(View.GONE);
-        dialogBinding.downloadCaptionsLayout.setVisibility(View.GONE);
     }
 
 
@@ -575,153 +539,94 @@ public class DownloadDialog extends DialogFragment
     }
 
     /*//////////////////////////////////////////////////////////////////////////
-    // Listeners
+    // What the user does on the sheet
     //////////////////////////////////////////////////////////////////////////*/
 
     @Override
-    public void onCheckedChanged(final RadioGroup group, @IdRes final int checkedId) {
-        if (DEBUG) {
-            Log.d(TAG, "onCheckedChanged() called with: "
-                    + "group = [" + group + "], checkedId = [" + checkedId + "]");
-        }
-        boolean flag = true;
-
-        if (checkedId == R.id.audio_button) {
-            setupAudioSpinner();
-        } else if (checkedId == R.id.video_button) {
-            setupVideoSpinner();
-        } else if (checkedId == R.id.subtitle_button) {
-            setupSubtitleSpinner();
-            flag = false;
-        }
-
-        dialogBinding.threads.setEnabled(flag);
+    public void onKindChosen(@NonNull final DownloadKind kind) {
+        sheet.setKind(kind);
+        showOptions();
+        updateFileName();
     }
 
     @Override
-    public void onItemSelected(final AdapterView<?> parent,
-                               final View view,
-                               final int position,
-                               final long id) {
-        if (DEBUG) {
-            Log.d(TAG, "onItemSelected() called with: "
-                    + "parent = [" + parent + "], view = [" + view + "], "
-                    + "position = [" + position + "], id = [" + id + "]");
+    public void onOptionChosen(final int index) {
+        if (sheet.getKind() == DownloadKind.VIDEO) {
+            selectedVideoIndex = index;
+        } else if (sheet.getKind() == DownloadKind.AUDIO) {
+            selectedAudioIndex = index;
+        } else {
+            selectedSubtitleIndex = index;
         }
-
-        final int parentId = parent.getId();
-        if (parentId == R.id.quality_spinner) {
-            final int checkedRadioButtonId = dialogBinding.videoAudioGroup
-                    .getCheckedRadioButtonId();
-            if (checkedRadioButtonId == R.id.video_button) {
-                selectedVideoIndex = position;
-                onVideoStreamSelected();
-            } else if (checkedRadioButtonId == R.id.subtitle_button) {
-                selectedSubtitleIndex = position;
-            }
-            onItemSelectedSetFileName();
-        } else if (parentId == R.id.audio_track_spinner) {
-            final boolean trackChanged = selectedAudioTrackIndex != position;
-            selectedAudioTrackIndex = position;
-            if (trackChanged) {
-                updateSecondaryStreams();
-                fetchStreamsSize();
-            }
-        } else if (parentId == R.id.audio_stream_spinner) {
-            selectedAudioIndex = position;
-        }
+        sheet.setSelectedOption(index);
+        updateFileName();
     }
 
-    private void onItemSelectedSetFileName() {
-        final String fileName = FilenameUtils.createFilename(getContext(), currentInfo.getName());
-        final String prevFileName = Optional.ofNullable(dialogBinding.fileName.getText())
-                .map(Object::toString)
-                .orElse("");
+    @Override
+    public void onAudioTrackChosen(final int index) {
+        if (selectedAudioTrackIndex == index) {
+            return;
+        }
+        selectedAudioTrackIndex = index;
+        sheet.setSelectedAudioTrack(index);
+        updateSecondaryStreams();
+        // the other track may come in other qualities
+        selectedAudioIndex = ListHelper.getDefaultAudioFormat(context,
+                getWrappedAudioStreams().getStreamsList());
+        showOptions();
+        fetchStreamsSize();
+    }
 
-        if (prevFileName.isEmpty()
-                || prevFileName.equals(fileName)
-                || prevFileName.startsWith(getString(R.string.caption_file_name, fileName, ""))) {
-            // only update the file name field if it was not edited by the user
+    @Override
+    public void onThreadsChosen(final int threads) {
+        prefs.edit().putInt(getString(R.string.default_download_threads), threads).apply();
+        sheet.setThreads(threads);
+    }
 
-            final int radioButtonId = dialogBinding.videoAudioGroup
-                    .getCheckedRadioButtonId();
-            if (radioButtonId == R.id.audio_button || radioButtonId == R.id.video_button) {
-                if (!prevFileName.equals(fileName)) {
-                    // since the user might have switched between audio and video, the correct
-                    // text might already be in place, so avoid resetting the cursor position
-                    dialogBinding.fileName.setText(fileName);
-                }
-            } else if (radioButtonId == R.id.subtitle_button) {
-                final String setSubtitleLanguageCode = subtitleStreamsAdapter
-                        .getItem(selectedSubtitleIndex).getLanguageTag();
-                // this will reset the cursor position, which is bad UX, but it can't be avoided
-                dialogBinding.fileName.setText(getString(
-                        R.string.caption_file_name, fileName, setSubtitleLanguageCode));
+    @Override
+    public void onDownload() {
+        prepareSelectedDownload();
+    }
+
+    @Override
+    public void onOpenWith(@StringRes final int key) {
+        if (getActivity() instanceof RouterActivity) {
+            ((RouterActivity) getActivity()).openWith(getString(key));
+            if (key == R.string.add_to_playlist_key) {
+                // the playlists open in the same activity; in all other cases it finishes by itself
+                dismiss();
             }
         }
     }
 
     @Override
-    public void onNothingSelected(final AdapterView<?> parent) {
+    public void onDismiss() {
+        dismiss();
+    }
+
+    /**
+     * Captions get their language added to the name. A name that was edited stays as it is.
+     */
+    private void updateFileName() {
+        final String fileName = FilenameUtils.createFilename(context, currentInfo.getName());
+        final String previous = sheet.getFileName();
+        if (!previous.isEmpty() && !previous.equals(fileName)
+                && !previous.startsWith(getString(R.string.caption_file_name, fileName, ""))) {
+            return;
+        }
+
+        if (sheet.getKind() == DownloadKind.CAPTIONS) {
+            sheet.setFileName(getString(R.string.caption_file_name, fileName,
+                    subtitleStreamsAdapter.getItem(selectedSubtitleIndex).getLanguageTag()));
+        } else {
+            sheet.setFileName(fileName);
+        }
     }
 
 
     /*//////////////////////////////////////////////////////////////////////////
     // Download
     //////////////////////////////////////////////////////////////////////////*/
-
-    protected void setupDownloadOptions() {
-        setRadioButtonsState(false);
-        setupAudioTrackSpinner();
-
-        final boolean isVideoStreamsAvailable = videoStreamsAdapter.getCount() > 0;
-        final boolean isAudioStreamsAvailable = audioStreamsAdapter.getCount() > 0;
-        final boolean isSubtitleStreamsAvailable = subtitleStreamsAdapter.getCount() > 0;
-
-        dialogBinding.audioButton.setVisibility(isAudioStreamsAvailable ? View.VISIBLE
-                : View.GONE);
-        dialogBinding.videoButton.setVisibility(isVideoStreamsAvailable ? View.VISIBLE
-                : View.GONE);
-        dialogBinding.subtitleButton.setVisibility(isSubtitleStreamsAvailable
-                ? View.VISIBLE : View.GONE);
-
-        prefs = PreferenceManager.getDefaultSharedPreferences(requireContext());
-        final String defaultMedia = prefs.getString(getString(R.string.last_used_download_type),
-                getString(R.string.last_download_type_video_key));
-
-        if (isVideoStreamsAvailable
-                && (defaultMedia.equals(getString(R.string.last_download_type_video_key)))) {
-            dialogBinding.videoButton.setChecked(true);
-            setupVideoSpinner();
-        } else if (isAudioStreamsAvailable
-                && (defaultMedia.equals(getString(R.string.last_download_type_audio_key)))) {
-            dialogBinding.audioButton.setChecked(true);
-            setupAudioSpinner();
-        } else if (isSubtitleStreamsAvailable
-                && (defaultMedia.equals(getString(R.string.last_download_type_subtitle_key)))) {
-            dialogBinding.subtitleButton.setChecked(true);
-            setupSubtitleSpinner();
-        } else if (isVideoStreamsAvailable) {
-            dialogBinding.videoButton.setChecked(true);
-            setupVideoSpinner();
-        } else if (isAudioStreamsAvailable) {
-            dialogBinding.audioButton.setChecked(true);
-            setupAudioSpinner();
-        } else if (isSubtitleStreamsAvailable) {
-            dialogBinding.subtitleButton.setChecked(true);
-            setupSubtitleSpinner();
-        } else {
-            Toast.makeText(getContext(), R.string.no_streams_available_download,
-                    Toast.LENGTH_SHORT).show();
-            dismiss();
-        }
-    }
-
-    private void setRadioButtonsState(final boolean enabled) {
-        dialogBinding.audioButton.setEnabled(enabled);
-        dialogBinding.videoButton.setEnabled(enabled);
-        dialogBinding.subtitleButton.setEnabled(enabled);
-    }
 
     private StreamInfoWrapper<AudioStream> getWrappedAudioStreams() {
         if (selectedAudioTrackIndex < 0 || selectedAudioTrackIndex > wrappedAudioTracks.size()) {
@@ -734,6 +639,7 @@ public class DownloadDialog extends DialogFragment
         final Localization preferredLocalization = NewPipe.getPreferredLocalization();
 
         int candidate = 0;
+        boolean foundLanguage = false;
         for (int i = 0; i < streams.size(); i++) {
             final Locale streamLocale = streams.get(i).getLocale();
 
@@ -749,7 +655,11 @@ public class DownloadDialog extends DialogFragment
                     return i;
                 }
 
-                candidate = i;
+                // prefer captions written by a person
+                if (!foundLanguage || !streams.get(i).isAutoGenerated()) {
+                    candidate = i;
+                    foundLanguage = true;
+                }
             }
         }
 
@@ -757,15 +667,14 @@ public class DownloadDialog extends DialogFragment
     }
 
     @NonNull
-    private String getNameEditText() {
-        final String str = Objects.requireNonNull(dialogBinding.fileName.getText()).toString()
-                .trim();
+    private String getChosenFileName() {
+        final String str = sheet.getFileName().trim();
 
         return FilenameUtils.createFilename(context, str.isEmpty() ? currentInfo.getName() : str);
     }
 
     private void showFailedDialog(@StringRes final int msg) {
-        new AlertDialog.Builder(context)
+        new AlertDialog.Builder(context, R.style.WindTunnelDialogTheme)
                 .setTitle(R.string.general_error)
                 .setMessage(msg)
                 .setNegativeButton(getString(R.string.ok), null)
@@ -786,10 +695,10 @@ public class DownloadDialog extends DialogFragment
         // first, build the filename and get the output folder (if possible)
         // later, run a very very very large file checking logic
 
-        filenameTmp = getNameEditText().concat(".");
+        filenameTmp = getChosenFileName().concat(".");
 
-        final int checkedRadioButtonId = dialogBinding.videoAudioGroup.getCheckedRadioButtonId();
-        if (checkedRadioButtonId == R.id.audio_button) {
+        final DownloadKind selectedKind = sheet.getKind();
+        if (selectedKind == DownloadKind.AUDIO) {
             selectedMediaType = getString(R.string.last_download_type_audio_key);
             mainStorage = mainStorageAudio;
             format = audioStreamsAdapter.getItem(selectedAudioIndex).getFormat();
@@ -801,7 +710,7 @@ public class DownloadDialog extends DialogFragment
                 mimeTmp = format.mimeType;
                 filenameTmp += format.getSuffix();
             }
-        } else if (checkedRadioButtonId == R.id.video_button) {
+        } else if (selectedKind == DownloadKind.VIDEO) {
             selectedMediaType = getString(R.string.last_download_type_video_key);
             mainStorage = mainStorageVideo;
             format = videoStreamsAdapter.getItem(selectedVideoIndex).getFormat();
@@ -810,7 +719,7 @@ public class DownloadDialog extends DialogFragment
                 mimeTmp = format.mimeType;
                 filenameTmp += format.getSuffix();
             }
-        } else if (checkedRadioButtonId == R.id.subtitle_button) {
+        } else if (selectedKind == DownloadKind.CAPTIONS) {
             selectedMediaType = getString(R.string.last_download_type_subtitle_key);
             mainStorage = mainStorageVideo; // subtitle & video files go together
             format = subtitleStreamsAdapter.getItem(selectedSubtitleIndex).getFormat();
@@ -839,7 +748,7 @@ public class DownloadDialog extends DialogFragment
             Toast.makeText(context, getString(R.string.no_dir_yet),
                     Toast.LENGTH_LONG).show();
 
-            if (dialogBinding.videoAudioGroup.getCheckedRadioButtonId() == R.id.audio_button) {
+            if (selectedKind == DownloadKind.AUDIO) {
                 launchDirectoryPicker(requestDownloadPickAudioFolderLauncher);
             } else {
                 launchDirectoryPicker(requestDownloadPickVideoFolderLauncher);
@@ -854,7 +763,7 @@ public class DownloadDialog extends DialogFragment
                 initialPath = null;
             } else {
                 final File initialSavePath;
-                if (dialogBinding.videoAudioGroup.getCheckedRadioButtonId() == R.id.audio_button) {
+                if (selectedKind == DownloadKind.AUDIO) {
                     initialSavePath = NewPipeSettings.getDir(Environment.DIRECTORY_MUSIC);
                 } else {
                     initialSavePath = NewPipeSettings.getDir(Environment.DIRECTORY_MOVIES);
@@ -975,7 +884,8 @@ public class DownloadDialog extends DialogFragment
                 return; // unreachable
         }
 
-        final AlertDialog.Builder askDialog = new AlertDialog.Builder(context)
+        final AlertDialog.Builder askDialog = new AlertDialog.Builder(context,
+                R.style.WindTunnelDialogTheme)
                 .setTitle(R.string.download_dialog_title)
                 .setMessage(msgBody)
                 .setNegativeButton(R.string.cancel, null);
@@ -1045,9 +955,13 @@ public class DownloadDialog extends DialogFragment
     }
 
     private void downloadCompanionSubtitle() {
-        if (wrappedSubtitleStreams.getStreamsList().isEmpty()) return;
-        final int idx = selectedCompanionSubtitleIndex;
-        if (idx < 0 || idx >= wrappedSubtitleStreams.getStreamsList().size()) return;
+        if (wrappedSubtitleStreams.getStreamsList().isEmpty()) {
+            return;
+        }
+        final int idx = sheet.getSelectedCaptions();
+        if (idx < 0 || idx >= wrappedSubtitleStreams.getStreamsList().size()) {
+            return;
+        }
 
         final SubtitlesStream stream = subtitleStreamsAdapter.getItem(idx);
         final String baseName = FilenameUtils.createFilename(context, currentInfo.getName());
@@ -1075,10 +989,14 @@ public class DownloadDialog extends DialogFragment
         final String captionFilename = getString(R.string.caption_file_name, baseName, langCode)
                 + "." + ext;
 
-        if (mainStorageVideo == null || !mainStorageVideo.mkdirs()) return;
+        if (mainStorageVideo == null || !mainStorageVideo.mkdirs()) {
+            return;
+        }
 
-        StoredFileHelper captionStorage = mainStorageVideo.createFile(captionFilename, mime);
-        if (captionStorage == null || !captionStorage.canWrite()) return;
+        final StoredFileHelper captionStorage = mainStorageVideo.createFile(captionFilename, mime);
+        if (captionStorage == null || !captionStorage.canWrite()) {
+            return;
+        }
 
         DownloadManagerService.startMission(context,
                 new String[]{stream.getContent()}, captionStorage, 's', 1,
@@ -1109,7 +1027,7 @@ public class DownloadDialog extends DialogFragment
         final Stream selectedStream;
         Stream secondaryStream = null;
         final char kind;
-        int threads = dialogBinding.threads.getProgress() + 1;
+        int threads = sheet.getThreads();
         final String[] urls;
         final List<MissionRecoveryInfo> recoveryInfo;
         String psName = null;
@@ -1117,8 +1035,8 @@ public class DownloadDialog extends DialogFragment
         long nearLength = 0;
 
         // more download logic: select muxer, subtitle converter, etc.
-        final int checkedRadioButtonId = dialogBinding.videoAudioGroup.getCheckedRadioButtonId();
-        if (checkedRadioButtonId == R.id.audio_button) {
+        final DownloadKind selectedKind = sheet.getKind();
+        if (selectedKind == DownloadKind.AUDIO) {
             kind = 'a';
             selectedStream = audioStreamsAdapter.getItem(selectedAudioIndex);
 
@@ -1127,7 +1045,7 @@ public class DownloadDialog extends DialogFragment
             } else if (selectedStream.getFormat() == MediaFormat.WEBMA_OPUS) {
                 psName = Postprocessing.ALGORITHM_OGG_FROM_WEBM_DEMUXER;
             }
-        } else if (checkedRadioButtonId == R.id.video_button) {
+        } else if (selectedKind == DownloadKind.VIDEO) {
             kind = 'v';
             selectedStream = videoStreamsAdapter.getItem(selectedVideoIndex);
 
@@ -1153,7 +1071,7 @@ public class DownloadDialog extends DialogFragment
                     nearLength = secondary.getSizeInBytes() + videoSize;
                 }
             }
-        } else if (checkedRadioButtonId == R.id.subtitle_button) {
+        } else if (selectedKind == DownloadKind.CAPTIONS) {
             threads = 1; // use unique thread for subtitles due small file size
             kind = 's';
             selectedStream = subtitleStreamsAdapter.getItem(selectedSubtitleIndex);
@@ -1193,9 +1111,13 @@ public class DownloadDialog extends DialogFragment
                 currentInfo, psName, psArgs, nearLength, new ArrayList<>(recoveryInfo));
 
         // If the user asked to download captions alongside a video, queue that too
-        if (checkedRadioButtonId == R.id.video_button
-                && dialogBinding.downloadCaptionsCheckbox.isChecked()) {
+        if (selectedKind == DownloadKind.VIDEO && sheet.getSaveCaptions()) {
             downloadCompanionSubtitle();
+        }
+
+        if (selectedKind != DownloadKind.CAPTIONS) {
+            // the downloads page shows who made the video and how long it is
+            EpisodeInfo.save(context, currentInfo);
         }
 
         Toast.makeText(context, getString(R.string.download_has_started),

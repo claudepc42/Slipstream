@@ -916,12 +916,16 @@
     <string name="qr_not_youtube_url">Not a valid YouTube URL</string>
     <string name="qr_choose_preset">Download as…</string>
     <string name="qr_presets_title">QR Download Presets</string>
-    <string name="qr_presets_description">Name your 3 quick-download presets. Tap any preset after scanning a QR code to start the download dialog.</string>
+    <string name="qr_presets_description">Set up to 3 quick-download presets. After you scan a QR code, the preset you pick downloads at once at that quality. With only one preset switched on, a scan downloads straight away. Audio is saved as M4A when YouTube offers it, otherwise as WebM; the quality is the closest one available.</string>
     <string name="qr_preset_1_label">Preset 1</string>
     <string name="qr_preset_2_label">Preset 2</string>
     <string name="qr_preset_3_label">Preset 3</string>
+    <string name="qr_preset_use">Use this preset</string>
+    <string name="qr_preset_type_video">Video</string>
+    <string name="qr_preset_type_audio">Audio only</string>
+    <string name="qr_preset_enable_one">Keep at least one preset switched on</string>
     <string name="qr_preset_settings">QR Download Presets</string>
-    <string name="qr_preset_settings_summary">Configure names for your 3 quick-download presets</string>
+    <string name="qr_preset_settings_summary">Set the name, video or audio, and quality of your quick-download presets</string>
 
     <!-- Folder Scanner -->
     <string name="folder_scan_title">Scan Folder</string>
@@ -940,4 +944,91 @@
     <!-- Misc -->
     <string name="save">Save</string>
     <string name="saved">Saved</string>
+
+    <!-- Downloads page -->
+    <string name="downloads_summary">%1$d saved, %2$s</string>
+    <string name="downloads_summary_count">%1$d saved</string>
+    <string name="downloads_saved_on">Saved %1$s</string>
+    <string name="downloads_imported">Imported file</string>
+    <string name="downloads_time_left">%1$s left</string>
+    <string name="downloads_new">%1$s, new</string>
+    <string name="downloads_new_unknown_length">New</string>
+    <string name="downloads_watched">%1$s, watched</string>
+    <string name="downloads_watched_unknown_length">Watched</string>
+    <string name="downloads_status_running">%1$d%%, %2$s</string>
+    <string name="downloads_status_starting">Starting</string>
+    <string name="downloads_status_paused">Paused</string>
+    <string name="downloads_status_paused_at">Paused at %1$d%%</string>
+    <string name="downloads_status_queued">Waiting for its turn</string>
+    <string name="downloads_status_finishing">Finishing up</string>
+    <string name="downloads_status_recovering">Reconnecting</string>
+    <string name="downloads_status_failed">Failed</string>
+    <string name="downloads_status_failed_hint">Failed, tap to see why</string>
+    <string name="downloads_speed">%1$s per second</string>
+    <string name="downloads_speed_and_time">%1$s per second, %2$s left</string>
+    <string name="downloads_empty_title">Nothing saved yet</string>
+    <string name="downloads_empty_text">Share a video to %1$s or scan a QR code, and it lands here.</string>
+    <string name="downloads_scan_qr">Scan a QR code to download</string>
+    <string name="downloads_more_options">More options</string>
+    <string name="downloads_selected">%1$d selected</string>
+    <string name="downloads_end_selection">Stop selecting</string>
+    <string name="downloads_resume">Resume</string>
+    <string name="downloads_copy_checksum">Copy %1$s checksum</string>
+
+    <!-- Download sheet -->
+    <string name="download_sheet_file_name">File name</string>
+    <string name="download_sheet_save_captions">Save captions</string>
+    <string name="download_sheet_auto_captions">%1$s, auto</string>
+    <string name="download_sheet_audio_track">Audio track</string>
+    <string name="download_sheet_track_built_in">Already in this video</string>
+    <string name="download_sheet_no_sound">No sound</string>
+    <string name="download_sheet_start">Download %1$s</string>
+    <string name="download_sheet_background">Background</string>
+    <string name="download_sheet_popup">Popup</string>
+    <string name="download_sheet_playlist">Playlist</string>
+    <string name="download_sheet_info">Info</string>
+
+    <!-- Local player -->
+    <string name="local_player_of_total">of %1$s</string>
+    <string name="local_player_timeline">Position in the video</string>
+    <string name="local_player_position">%1$s of %2$s</string>
+    <string name="local_player_play">Play</string>
+    <string name="local_player_back_seconds">Back %1$d seconds</string>
+    <string name="local_player_forward_seconds">Forward %1$d seconds</string>
+    <string name="local_player_bookmark">Bookmark</string>
+    <string name="local_player_bookmarks">Bookmarks</string>
+    <string name="local_player_bookmark_added">Bookmark set at %1$s. Hold the button to see all.</string>
+    <string name="local_player_bookmarks_empty">No bookmarks yet. Tap the button to set one.</string>
+    <string name="local_player_bookmark_delete">Delete bookmark at %1$s</string>
+    <string name="local_player_bookmark_previous">Previous bookmark</string>
+    <string name="local_player_bookmark_next">Next bookmark</string>
+    <string name="local_player_no_earlier_bookmark">No earlier bookmark</string>
+    <string name="local_player_no_later_bookmark">No later bookmark</string>
+    <string name="local_player_speed">Speed %1$s×</string>
+    <string name="local_player_speed_title">Playback speed</string>
+    <string name="local_player_audio_title">Audio track</string>
+    <string name="local_player_audio_track">Track %1$d</string>
+    <string name="local_player_full_screen">Full screen</string>
+    <string name="local_player_exit_full_screen">Exit full screen</string>
+    <string name="local_player_exit">Exit</string>
+    <string name="local_player_pop_out">Pop out</string>
+    <string name="local_player_failed">This file cannot be played</string>
+    <string name="local_player_captions">Captions</string>
+    <string name="local_player_captions_show">Show captions</string>
+    <string name="local_player_captions_none">No caption file for this video yet</string>
+    <string name="local_player_captions_pick">Choose a caption file</string>
+    <string name="local_player_captions_replace">Choose another caption file</string>
+    <string name="local_player_captions_loaded">Captions loaded</string>
+    <string name="local_player_captions_background">Background</string>
+    <string name="local_player_captions_size">Size</string>
+    <string name="local_player_captions_color">Color</string>
+    <string name="local_player_color_white">White</string>
+    <string name="local_player_color_yellow">Yellow</string>
+    <string name="local_player_color_green">Green</string>
+    <string name="local_player_color_cyan">Cyan</string>
+    <string name="local_player_airplay">Play on AirPlay</string>
+    <string name="local_player_airplay_searching">Looking for AirPlay receivers on this network</string>
+    <string name="local_player_airplay_playing">Playing on %1$s</string>
+    <string name="local_player_airplay_failed">Could not connect to %1$s</string>
+    <string name="local_player_airplay_no_address">This device has no address on the network. Is Wi-Fi on?</string>
 </resources>

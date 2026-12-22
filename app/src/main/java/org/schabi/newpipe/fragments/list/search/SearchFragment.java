@@ -150,6 +150,10 @@ public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.I
     @State
     boolean wasSearchFocused = false;
 
+    /** Whether something else covers this page when it opens. Then it leaves the keyboard alone. */
+    @State
+    boolean opensBehindVideo = false;
+
     private final SparseArrayCompat<String> menuItemToFilterName = new SparseArrayCompat<>();
     private StreamingService service;
     @Nullable
@@ -192,6 +196,16 @@ public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.I
             searchFragment.setSearchOnResume();
         }
 
+        return searchFragment;
+    }
+
+    /**
+     * @param serviceId the service to search with
+     * @return an empty search page to lie below a video that is about to be shown
+     */
+    public static SearchFragment getInstanceBehindVideo(final int serviceId) {
+        final SearchFragment searchFragment = getInstance(serviceId, "");
+        searchFragment.opensBehindVideo = true;
         return searchFragment;
     }
 
@@ -307,7 +321,10 @@ public class SearchFragment extends BaseListFragment<SearchInfo, ListExtractor.I
                 searchBinding.searchMetaInfoTextView, searchBinding.searchMetaInfoSeparator,
                 disposables);
 
-        if (TextUtils.isEmpty(searchString) || wasSearchFocused) {
+        if (opensBehindVideo) {
+            opensBehindVideo = false;
+            hideKeyboardSearch();
+        } else if (TextUtils.isEmpty(searchString) || wasSearchFocused) {
             showKeyboardSearch();
             showSuggestionsPanel();
         } else {

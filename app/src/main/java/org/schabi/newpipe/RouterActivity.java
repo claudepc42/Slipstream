@@ -102,6 +102,10 @@ import io.reactivex.rxjava3.schedulers.Schedulers;
  */
 public class RouterActivity extends AppCompatActivity {
     public static final String EXTRA_FORCE_DOWNLOAD = "force_download";
+    /** Set by the QR scanner: true for an audio-only preset, false for video. */
+    public static final String EXTRA_QR_PRESET_AUDIO = "qr_preset_audio";
+    /** Set by the QR scanner: target video height in pixels, or audio bitrate in kbit/s. */
+    public static final String EXTRA_QR_PRESET_QUALITY = "qr_preset_quality";
     protected final CompositeDisposable disposables = new CompositeDisposable();
     @State
     protected int currentServiceId = -1;
@@ -615,6 +619,33 @@ public class RouterActivity extends AppCompatActivity {
         NavigationHelper.openSearch(getThemeWrapperContext(), serviceId, searchString);
     }
 
+    /**
+     * Do something else with the shared video than downloading it. Called by the buttons at the
+     * bottom of the download sheet.
+     *
+     * @param choiceKey one of the values of the "preferred open action" setting
+     */
+    public void openWith(final String choiceKey) {
+        if (choiceKey.equals(getString(R.string.popup_player_key))
+                && !PermissionHelper.checkSystemAlertWindowPermission(
+                        new ContextThemeWrapper(this, R.style.WindTunnelTheme))) {
+            // the user is being asked for the permission; keep the sheet open until then
+            return;
+        }
+
+        try {
+            if (currentService == null) {
+                // the activity was re-created after the link had been looked up
+                currentService = NewPipe.getService(currentServiceId);
+            }
+        } catch (final ExtractionException e) {
+            handleError(this, new ErrorInfo(e, UserAction.SHARE_TO_NEWPIPE,
+                    "Getting service with id: " + currentServiceId, null, currentUrl));
+            return;
+        }
+        handleChoice(choiceKey);
+    }
+
     private void handleChoice(final String selectedChoiceKey) {
         final List<String> validChoicesList = Arrays.asList(getResources()
                 .getStringArray(R.array.preferred_open_action_values_list));
@@ -808,24 +839,40 @@ public class RouterActivity extends AppCompatActivity {
         @SuppressLint("CheckResult")
         private void openDownloadDialog(final int currentServiceId, final String currentUrl) {
             inFlight(true);
-            final LoadingDialog loadingDialog = new LoadingDialog(R.string.loading_metadata_title);
-            loadingDialog.show(getParentFragmentManager(), "loadingDialog");
+            new LoadingDialog(R.string.loading_metadata_title)
+                    .show(getParentFragmentManager(), "loadingDialog");
             disposables.add(ExtractorHelper.getStreamInfo(currentServiceId, currentUrl, true)
                     .subscribeOn(Schedulers.io())
                     .observeOn(AndroidSchedulers.mainThread())
-                    .compose(this::pleaseWait)
                     .subscribe(result ->
                         runOnVisible(ctx -> {
-                            loadingDialog.dismiss();
+                            dismissLoadingDialog(ctx);
                             final FragmentManager fm = ctx.getSupportFragmentManager();
                             final DownloadDialog downloadDialog = new DownloadDialog(ctx, result);
+                            final Intent launchIntent = ctx.getIntent();
+                            if (launchIntent != null
+                                    && launchIntent.hasExtra(EXTRA_QR_PRESET_QUALITY)) {
+                                // a QR quick-download preset: preselect the stream and start
+                                downloadDialog.setQrPreset(
+                                        launchIntent.getBooleanExtra(EXTRA_QR_PRESET_AUDIO, false),
+                                        launchIntent.getIntExtra(EXTRA_QR_PRESET_QUALITY, 0));
+                            }
                             // dismiss listener to be handled by FragmentManager
                             downloadDialog.show(fm, "downloadDialog");
                         }
                         ), throwable -> runOnVisible(ctx -> {
-                        loadingDialog.dismiss();
+                        dismissLoadingDialog(ctx);
                         ((RouterActivity) ctx).showUnsupportedUrlDialog(currentUrl);
                     })));
+        }
+
+        private void dismissLoadingDialog(final AppCompatActivity activity) {
+            // look it up, turning the screen replaces it by another instance
+            final Fragment dialog = activity.getSupportFragmentManager()
+                    .findFragmentByTag("loadingDialog");
+            if (dialog instanceof DialogFragment) {
+                ((DialogFragment) dialog).dismiss();
+            }
         }
 
         private void openAddToPlaylistDialog(final int currentServiceId, final String currentUrl) {
