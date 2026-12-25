@@ -6,19 +6,15 @@ import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.recyclerview.widget.LinearLayoutManager;
-import androidx.recyclerview.widget.RecyclerView;
 
 import org.schabi.newpipe.NewPipeDatabase;
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.database.playlist.PlaylistDuplicatesEntry;
 import org.schabi.newpipe.database.stream.model.StreamEntity;
-import org.schabi.newpipe.local.LocalItemListAdapter;
 import org.schabi.newpipe.local.playlist.LocalPlaylistManager;
 
 import java.util.List;
@@ -29,9 +25,7 @@ import io.reactivex.rxjava3.disposables.CompositeDisposable;
 public final class PlaylistAppendDialog extends PlaylistDialog {
     private static final String TAG = PlaylistAppendDialog.class.getCanonicalName();
 
-    private RecyclerView playlistRecyclerView;
-    private LocalItemListAdapter playlistAdapter;
-    private TextView playlistDuplicateIndicator;
+    private final PlaylistChoiceState state = new PlaylistChoiceState();
 
     private final CompositeDisposable playlistDisposables = new CompositeDisposable();
 
@@ -54,38 +48,23 @@ public final class PlaylistAppendDialog extends PlaylistDialog {
     @Override
     public View onCreateView(@NonNull final LayoutInflater inflater, final ViewGroup container,
                              final Bundle savedInstanceState) {
-        return inflater.inflate(R.layout.dialog_playlists, container);
+        return PlaylistSheets.append(this, state, describeStreams(), playlist -> {
+            if (getStreamEntities() != null) {
+                onPlaylistSelected(new LocalPlaylistManager(
+                        NewPipeDatabase.getInstance(requireContext())), playlist,
+                        getStreamEntities());
+            }
+        }, this::openCreatePlaylistDialog);
     }
 
     @Override
     public void onViewCreated(@NonNull final View view, @Nullable final Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
-
-        final LocalPlaylistManager playlistManager =
-                new LocalPlaylistManager(NewPipeDatabase.getInstance(requireContext()));
-
-        playlistAdapter = new LocalItemListAdapter(getActivity());
-        playlistAdapter.setSelectedListener(selectedItem -> {
-            final List<StreamEntity> entities = getStreamEntities();
-            if (selectedItem instanceof PlaylistDuplicatesEntry && entities != null) {
-                onPlaylistSelected(playlistManager,
-                        (PlaylistDuplicatesEntry) selectedItem, entities);
-            }
-        });
-
-        playlistRecyclerView = view.findViewById(R.id.playlist_list);
-        playlistRecyclerView.setLayoutManager(new LinearLayoutManager(requireContext()));
-        playlistRecyclerView.setAdapter(playlistAdapter);
-
-        playlistDuplicateIndicator = view.findViewById(R.id.playlist_duplicate);
-
-        final View newPlaylistButton = view.findViewById(R.id.newPlaylist);
-        newPlaylistButton.setOnClickListener(ignored -> openCreatePlaylistDialog());
-
-        playlistDisposables.add(playlistManager
-                .getPlaylistDuplicates(getStreamEntities().get(0).getUrl())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(this::onPlaylistsReceived));
+        playlistDisposables.add(
+                new LocalPlaylistManager(NewPipeDatabase.getInstance(requireContext()))
+                        .getPlaylistDuplicates(getStreamEntities().get(0).getUrl())
+                        .observeOn(AndroidSchedulers.mainThread())
+                        .subscribe(state::setPlaylists));
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -95,14 +74,7 @@ public final class PlaylistAppendDialog extends PlaylistDialog {
     @Override
     public void onDestroyView() {
         super.onDestroyView();
-        playlistDisposables.dispose();
-        if (playlistAdapter != null) {
-            playlistAdapter.unsetSelectedListener();
-        }
-
         playlistDisposables.clear();
-        playlistRecyclerView = null;
-        playlistAdapter = null;
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -123,23 +95,6 @@ public final class PlaylistAppendDialog extends PlaylistDialog {
 
         playlistCreationDialog.show(getParentFragmentManager(), TAG);
         requireDialog().dismiss();
-    }
-
-    private void onPlaylistsReceived(@NonNull final List<PlaylistDuplicatesEntry> playlists) {
-        if (playlistAdapter != null
-                && playlistRecyclerView != null
-                && playlistDuplicateIndicator != null) {
-            playlistAdapter.clearStreamItemList();
-            playlistAdapter.addItems(playlists);
-            playlistRecyclerView.setVisibility(View.VISIBLE);
-            playlistDuplicateIndicator.setVisibility(
-                    anyPlaylistContainsDuplicates(playlists) ? View.VISIBLE : View.GONE);
-        }
-    }
-
-    private boolean anyPlaylistContainsDuplicates(final List<PlaylistDuplicatesEntry> playlists) {
-        return playlists.stream()
-                .anyMatch(playlist -> playlist.getTimesStreamIsContained() > 0);
     }
 
     private void onPlaylistSelected(@NonNull final LocalPlaylistManager manager,

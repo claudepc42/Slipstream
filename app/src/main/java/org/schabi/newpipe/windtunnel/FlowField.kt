@@ -62,6 +62,8 @@ class FlowField(val width: Float, val height: Float, val cell: Float = DEFAULT_C
     private val stepX = width / (columns - 1)
     private val psi = FloatArray(columns * rows) { (it % columns) * stepX }
     private val fixed = BooleanArray(columns * rows)
+    private var obstacles = emptyList<Obstacle>()
+    private var straight: Float? = null
 
     init {
         pinEdges()
@@ -75,10 +77,23 @@ class FlowField(val width: Float, val height: Float, val cell: Float = DEFAULT_C
         }
     }
 
-    /** Replaces all obstacles. The previous solution stays as the starting point for [relax]. */
-    fun setObstacles(obstacles: List<Obstacle>) {
+    /**
+     * Replaces all obstacles. The previous solution stays as the starting point for [relax].
+     *
+     * @param straight the line with this value keeps running straight, whatever is beside it
+     */
+    fun setObstacles(obstacles: List<Obstacle>, straight: Float? = null) {
+        this.obstacles = obstacles
+        this.straight = straight
         fixed.fill(false)
         pinEdges()
+        if (straight != null) {
+            val column = (straight / stepX).roundToInt().coerceIn(1, columns - 2)
+            for (j in 0 until rows) {
+                fixed[j * columns + column] = true
+                psi[j * columns + column] = column * stepX
+            }
+        }
         for (o in obstacles) {
             val firstRow = floor((o.cy - o.halfHeight) / cell).toInt().coerceAtLeast(1)
             val lastRow = ceil((o.cy + o.halfHeight) / cell).toInt().coerceAtMost(rows - 1)
@@ -96,9 +111,40 @@ class FlowField(val width: Float, val height: Float, val cell: Float = DEFAULT_C
         }
     }
 
+    /**
+     * Finds the solution from scratch: first roughly, then in detail. Much quicker than [relax] alone,
+     * which passes on what it knows by only one cell at a time.
+     */
+    fun solve() {
+        if (columns < 24 || cell >= width / 12) {
+            relax()
+            return
+        }
+        val rough = FlowField(width, height, cell * 2)
+        rough.setObstacles(obstacles, straight)
+        rough.solve()
+        for (j in 0 until rows) {
+            val y = (j * cell / rough.cell).coerceAtMost((rough.rows - 1).toFloat())
+            val row = min(y.toInt(), rough.rows - 2)
+            val fy = y - row
+            for (i in 0 until columns) {
+                val k = j * columns + i
+                if (fixed[k]) continue
+                val x = (i * stepX / rough.stepX).coerceAtMost((rough.columns - 1).toFloat())
+                val column = min(x.toInt(), rough.columns - 2)
+                val fx = x - column
+                val at = row * rough.columns + column
+                val above = rough.psi[at] + (rough.psi[at + 1] - rough.psi[at]) * fx
+                val below = rough.psi[at + rough.columns] + (rough.psi[at + rough.columns + 1] - rough.psi[at + rough.columns]) * fx
+                psi[k] = above + (below - above) * fy
+            }
+        }
+        // what is still wrong now is small in extent
+        relax(30 + columns / 3, (2.0 / (1.0 + Math.sin(Math.PI * 3 / columns))).toFloat())
+    }
+
     /** Moves the solution closer to the exact one. Cheap to repeat after a small change. */
-    fun relax(iterations: Int = DEFAULT_ITERATIONS) {
-        val omega = (2.0 / (1.0 + Math.sin(Math.PI / columns))).toFloat()
+    fun relax(iterations: Int = DEFAULT_ITERATIONS, omega: Float = (2.0 / (1.0 + Math.sin(Math.PI / columns))).toFloat()) {
         repeat(iterations) {
             for (j in 1 until rows) {
                 var k = j * columns + 1

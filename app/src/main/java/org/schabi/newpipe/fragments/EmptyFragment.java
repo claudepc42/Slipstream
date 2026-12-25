@@ -10,6 +10,8 @@ import androidx.annotation.Nullable;
 import org.schabi.newpipe.BaseFragment;
 import org.schabi.newpipe.R;
 
+import java.util.List;
+
 public class EmptyFragment extends BaseFragment {
     private static final String SHOW_MESSAGE = "SHOW_MESSAGE";
 
@@ -24,10 +26,8 @@ public class EmptyFragment extends BaseFragment {
     @Override
     public View onCreateView(final LayoutInflater inflater, @Nullable final ViewGroup container,
                              final Bundle savedInstanceState) {
-        final boolean showMessage = getArguments().getBoolean(SHOW_MESSAGE);
-        final View view = inflater.inflate(R.layout.fragment_empty, container, false);
-        view.findViewById(R.id.empty_state_view).setVisibility(
-                showMessage ? View.VISIBLE : View.GONE);
-        return view;
+        final boolean showMessage = requireArguments().getBoolean(SHOW_MESSAGE);
+        return MessagePages.create(this, showMessage ? new PageError("", List.of()) : null,
+                getString(R.string.empty_list_subtitle));
     }
 }

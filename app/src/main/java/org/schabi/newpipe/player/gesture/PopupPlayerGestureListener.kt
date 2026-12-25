@@ -4,14 +4,13 @@ import android.util.Log
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
-import androidx.core.view.isVisible
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import org.schabi.newpipe.MainActivity
-import org.schabi.newpipe.ktx.AnimationType
 import org.schabi.newpipe.ktx.animate
+import org.schabi.newpipe.player.ui.PlayerLoading
 import org.schabi.newpipe.player.ui.PopupPlayerUi
 
 class PopupPlayerGestureListener(
@@ -101,7 +100,7 @@ class PopupPlayerGestureListener(
             playerUi.closePopup()
         } else if (!playerUi.isPopupClosing) {
             playerUi.closeOverlayBinding.closeButton.animate(false, 200)
-            binding.closingOverlay.animate(false, 200)
+            playerUi.overlay.isAboutToClose = false
         }
     }
 
@@ -148,10 +147,9 @@ class PopupPlayerGestureListener(
         if (DEBUG) {
             Log.d(TAG, "onPopupResizingStart called")
         }
-        binding.loadingPanel.visibility = View.GONE
+        playerUi.overlay.loading = PlayerLoading.NOTHING
         playerUi.hideControls(0, 0)
-        binding.fastSeekOverlay.animate(false, 0)
-        binding.currentDisplaySeek.animate(false, 0, AnimationType.ALPHA, 0)
+        playerUi.overlay.gust.stop()
     }
 
     private fun onPopupResizingEnd() {
@@ -256,12 +254,8 @@ class PopupPlayerGestureListener(
         playerUi.popupLayoutParams.x = posX.toInt()
         playerUi.popupLayoutParams.y = posY.toInt()
 
-        // -- Determine if the ClosingOverlayView (red X) has to be shown or hidden --
-        val showClosingOverlayView: Boolean = playerUi.isInsideClosingRadius(movingEvent)
-        // Check if a view is in expected state and if not animate it into the correct state
-        if (binding.closingOverlay.isVisible != showClosingOverlayView) {
-            binding.closingOverlay.animate(showClosingOverlayView, 200)
-        }
+        // the popup says so when letting go would close it
+        playerUi.overlay.isAboutToClose = playerUi.isInsideClosingRadius(movingEvent)
 
         playerUi.windowManager.updateViewLayout(binding.root, playerUi.popupLayoutParams)
         return true

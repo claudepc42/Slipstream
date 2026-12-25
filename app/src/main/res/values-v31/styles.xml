@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- The system shows the icon of the app on this colour -->
+    <style name="OpeningTheme" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/wind_tunnel_deep</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowSplashScreenBackground">@color/wind_tunnel_deep</item>
+    </style>
+
+</resources>

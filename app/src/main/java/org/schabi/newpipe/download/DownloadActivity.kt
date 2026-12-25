@@ -6,13 +6,10 @@ import android.os.Bundle
 import android.os.Environment
 import android.util.Log
 import android.widget.Toast
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.activity.viewModels
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -38,7 +35,10 @@ import org.schabi.newpipe.util.KEY_OPEN_SEARCH
 import org.schabi.newpipe.util.KEY_SERVICE_ID
 import org.schabi.newpipe.util.NavigationHelper
 import org.schabi.newpipe.util.ServiceHelper
+import org.schabi.newpipe.util.ThemeHelper
 import org.schabi.newpipe.windtunnel.Choice
+import org.schabi.newpipe.windtunnel.SystemBars
+import org.schabi.newpipe.windtunnel.TunnelDialogs
 import org.schabi.newpipe.windtunnel.WindTunnelIcons
 import org.schabi.newpipe.windtunnel.WindTunnelTheme
 import us.shandian.giga.get.DownloadMission
@@ -64,8 +64,8 @@ class DownloadActivity :
 
     override fun onCreate(savedInstanceState: Bundle?) {
         startService(Intent(this, DownloadManagerService::class.java))
-        val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-        enableEdgeToEdge(bars, bars)
+        ThemeHelper.setTheme(this)
+        SystemBars.clear(this)
         super.onCreate(savedInstanceState)
 
         setContent {
@@ -129,22 +129,18 @@ class DownloadActivity :
     override fun needDuration(episode: Episode) = downloads.requestDuration(episode)
 
     override fun clearHistory() {
-        AlertDialog.Builder(this)
-            .setTitle(R.string.clear_download_history)
-            .setMessage(R.string.confirm_prompt)
-            // the buttons swap their usual meaning to end up in a sensible order
-            .setNegativeButton(R.string.clear_download_history) { _, _ -> downloads.forgetFinished() }
-            .setNeutralButton(R.string.cancel, null)
-            .setPositiveButton(R.string.delete_downloaded_files) { _, _ -> confirmDeletingAllFiles() }
-            .show()
+        TunnelDialogs.ask(
+            this,
+            getString(R.string.clear_download_history),
+            getString(R.string.confirm_prompt),
+            getString(R.string.clear_download_history),
+            { downloads.forgetFinished() },
+            listOf(Choice(getString(R.string.delete_downloaded_files), WindTunnelIcons.Delete) { confirmDeletingAllFiles() })
+        )
     }
 
     private fun confirmDeletingAllFiles() {
-        AlertDialog.Builder(this)
-            .setTitle(R.string.delete_downloaded_files_confirm)
-            .setNegativeButton(R.string.cancel, null)
-            .setPositiveButton(R.string.ok) { _, _ -> downloads.deleteAllFinished() }
-            .show()
+        TunnelDialogs.ask(this, getString(R.string.delete_downloaded_files_confirm), null, getString(R.string.delete), { downloads.deleteAllFinished() })
     }
 
     override fun choicesFor(episode: Episode): List<Choice> {

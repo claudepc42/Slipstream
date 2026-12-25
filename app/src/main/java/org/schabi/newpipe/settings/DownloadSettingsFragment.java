@@ -16,7 +16,6 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult;
 import androidx.annotation.NonNull;
 import androidx.annotation.StringRes;
-import androidx.appcompat.app.AlertDialog;
 import androidx.preference.Preference;
 import androidx.preference.SwitchPreferenceCompat;
 
@@ -26,6 +25,7 @@ import org.schabi.newpipe.R;
 import org.schabi.newpipe.streams.io.NoFileManagerSafeGuard;
 import org.schabi.newpipe.streams.io.StoredDirectoryHelper;
 import org.schabi.newpipe.util.FilePickerActivityHelper;
+import org.schabi.newpipe.windtunnel.TunnelDialogs;
 
 import java.io.File;
 import java.io.IOException;
@@ -154,11 +154,7 @@ public class DownloadSettingsFragment extends BasePreferenceFragment {
     }
 
     private void showMessageDialog(@StringRes final int title, @StringRes final int message) {
-        new AlertDialog.Builder(ctx)
-                .setTitle(title)
-                .setMessage(message)
-                .setPositiveButton(getString(R.string.ok), null)
-                .show();
+        TunnelDialogs.tell(ctx, getString(title), getString(message));
     }
 
     @Override

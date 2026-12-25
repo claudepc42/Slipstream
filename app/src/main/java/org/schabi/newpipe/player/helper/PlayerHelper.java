@@ -8,7 +8,6 @@ import static org.schabi.newpipe.player.helper.PlayerHelper.MinimizeMode.MINIMIZ
 import static org.schabi.newpipe.player.helper.PlayerHelper.MinimizeMode.MINIMIZE_ON_EXIT_MODE_POPUP;
 import static java.lang.annotation.RetentionPolicy.SOURCE;
 
-import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -413,28 +412,16 @@ public final class PlayerHelper {
                 AspectRatioFrameLayout.RESIZE_MODE_FIT);
     }
 
-    @SuppressLint("SwitchIntDef") // only fit, fill and zoom are supported by NewPipe
-    @ResizeMode
-    public static int nextResizeModeAndSaveToPrefs(final Player player,
-                                                   @ResizeMode final int resizeMode) {
-        final int newResizeMode;
-        switch (resizeMode) {
-            case AspectRatioFrameLayout.RESIZE_MODE_FIT:
-                newResizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL;
-                break;
-            case AspectRatioFrameLayout.RESIZE_MODE_FILL:
-                newResizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM;
-                break;
-            case AspectRatioFrameLayout.RESIZE_MODE_ZOOM:
-            default:
-                newResizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT;
-                break;
-        }
-
-        // save the new resize mode so it can be restored in a future session
+    /**
+     * Remembers the resize mode, so that it can be restored in a future session.
+     *
+     * @param player     whose preferences to use
+     * @param resizeMode the mode to go back to
+     */
+    public static void saveResizeModeToPrefs(final Player player,
+                                             @ResizeMode final int resizeMode) {
         player.getPrefs().edit().putInt(
-                player.getContext().getString(R.string.last_resize_mode), newResizeMode).apply();
-        return newResizeMode;
+                player.getContext().getString(R.string.last_resize_mode), resizeMode).apply();
     }
 
     public static PlaybackParameters retrievePlaybackParametersFromPrefs(final Player player) {

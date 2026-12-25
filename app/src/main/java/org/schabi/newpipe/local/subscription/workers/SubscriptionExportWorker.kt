@@ -77,7 +77,7 @@ class SubscriptionExportWorker(
         val notification =
             NotificationCompat
                 .Builder(applicationContext, NOTIFICATION_CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_newpipe_triangle_white)
+                .setSmallIcon(R.drawable.ic_slipstream)
                 .setOngoing(true)
                 .setProgress(-1, -1, true)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)

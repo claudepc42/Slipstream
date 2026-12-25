@@ -171,6 +171,40 @@
 \nDue to new YouTube policies with age-restricted videos, NewPipe cannot access any of its video streams and thus is unable to play it.</string>
     <string name="duration_live">Live</string>
     <string name="downloads">Downloads</string>
+    <string name="page_back">Back</string>
+    <string name="related_next">Up next</string>
+    <string name="no_description">There is no description</string>
+    <string name="page_error_title">That did not work</string>
+    <string name="page_error_report">Report this problem</string>
+    <string name="search_hint">Words or a link</string>
+    <string name="search_insert">Put into the search field</string>
+    <string name="entry_channel">Channel</string>
+    <string name="entry_playlist">Playlist</string>
+    <string name="entry_live">Live now</string>
+    <string name="entry_own_playlist">Your playlist</string>
+    <plurals name="playlists_summary">
+        <item quantity="one">%d playlist</item>
+        <item quantity="other">%d playlists</item>
+    </plurals>
+    <string name="playlist_already_contains">Already in it</string>
+    <string name="sort_start">Change the order</string>
+    <string name="sort_handle">Drag to move</string>
+    <string name="sort_move_up">Move up</string>
+    <string name="sort_move_down">Move down</string>
+    <string name="player_quality">Quality</string>
+    <string name="player_picture_size">Picture size: %s</string>
+    <string name="player_picture_size_title">Picture size</string>
+    <string name="player_share_here">Share from this moment on</string>
+    <string name="player_copy_here">Copy link to this moment</string>
+    <string name="service_choice_title">Where to search</string>
+    <string name="service_choice_instance">Choose a server</string>
+    <string name="settings_search">Find a setting</string>
+    <string name="about_origin">Slipstream is a personal app made out of NewPipe, which does the actual work. The links below are about NewPipe.</string>
+    <string name="entry_new">New</string>
+    <string name="feed_refresh">Look for new videos</string>
+    <string name="group_new">New channel group</string>
+    <string name="group_edit">Channel group</string>
+    <string name="group_sign">Pick a sign</string>
     <string name="downloads_title">Downloads</string>
     <string name="loading_metadata_title">Loading Metadata…</string>
     <string name="error_report_title">Error report</string>
@@ -573,10 +607,6 @@
         <item>240p</item>
         <item>144p</item>
     </string-array>
-    <string-array name="high_resolution_limit_data_usage_description_list">
-        <item>2160p</item>
-        <item>1440p</item>
-    </string-array>
     <!-- Notifications settings -->
     <string name="enable_streams_notifications_title">New streams notifications</string>
     <string name="enable_streams_notifications_summary">Notify about new streams from subscriptions</string>
@@ -914,6 +944,8 @@
     <!-- QR Scanner -->
     <string name="qr_scan_prompt">Scan a YouTube QR code</string>
     <string name="qr_not_youtube_url">Not a valid YouTube URL</string>
+    <string name="qr_light_on">Light on</string>
+    <string name="qr_light_off">Light off</string>
     <string name="qr_choose_preset">Download as…</string>
     <string name="qr_presets_title">QR Download Presets</string>
     <string name="qr_presets_description">Set up to 3 quick-download presets. After you scan a QR code, the preset you pick downloads at once at that quality. With only one preset switched on, a scan downloads straight away. Audio is saved as M4A when YouTube offers it, otherwise as WebM; the quality is the closest one available.</string>

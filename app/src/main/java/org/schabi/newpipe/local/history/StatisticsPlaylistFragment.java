@@ -2,19 +2,11 @@ package org.schabi.newpipe.local.history;
 
 import android.content.Context;
 import android.os.Bundle;
-import android.os.Parcelable;
-import android.view.LayoutInflater;
-import android.view.Menu;
-import android.view.MenuInflater;
-import android.view.MenuItem;
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
 
-import com.evernote.android.state.State;
 import com.google.android.material.snackbar.Snackbar;
 
 import org.reactivestreams.Subscriber;
@@ -23,8 +15,6 @@ import org.schabi.newpipe.R;
 import org.schabi.newpipe.database.LocalItem;
 import org.schabi.newpipe.database.stream.StreamStatisticsEntry;
 import org.schabi.newpipe.database.stream.model.StreamEntity;
-import org.schabi.newpipe.databinding.PlaylistControlBinding;
-import org.schabi.newpipe.databinding.StatisticPlaylistControlBinding;
 import org.schabi.newpipe.error.ErrorInfo;
 import org.schabi.newpipe.error.UserAction;
 import org.schabi.newpipe.extractor.stream.StreamInfoItem;
@@ -32,19 +22,22 @@ import org.schabi.newpipe.fragments.list.playlist.PlaylistControlViewHolder;
 import org.schabi.newpipe.info_list.dialog.InfoItemDialog;
 import org.schabi.newpipe.info_list.dialog.StreamDialogDefaultEntry;
 import org.schabi.newpipe.local.BaseLocalListFragment;
+import org.schabi.newpipe.local.HistoryState;
+import org.schabi.newpipe.local.LocalPages;
 import org.schabi.newpipe.player.playqueue.PlayQueue;
 import org.schabi.newpipe.player.playqueue.SinglePlayQueue;
 import org.schabi.newpipe.settings.HistorySettingsFragment;
 import org.schabi.newpipe.util.NavigationHelper;
-import org.schabi.newpipe.util.OnClickGesture;
 import org.schabi.newpipe.util.PlayButtonHelper;
+import org.schabi.newpipe.windtunnel.Choice;
+import org.schabi.newpipe.windtunnel.WindTunnelIcons;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Objects;
-import java.util.function.Supplier;
+
+import kotlin.Unit;
 
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
@@ -54,12 +47,9 @@ public class StatisticsPlaylistFragment
         extends BaseLocalListFragment<List<StreamStatisticsEntry>, Void>
         implements PlaylistControlViewHolder {
     private final CompositeDisposable disposables = new CompositeDisposable();
-    @State
-    Parcelable itemsListState;
     private StatisticSortMode sortMode = StatisticSortMode.LAST_PLAYED;
 
-    private StatisticPlaylistControlBinding headerBinding;
-    private PlaylistControlBinding playlistControlBinding;
+    private HistoryState sorting;
 
     /* Used for independent events */
     private Subscription databaseSubscription;
@@ -89,84 +79,53 @@ public class StatisticsPlaylistFragment
     public void onCreate(final Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         recordManager = new HistoryRecordManager(getContext());
-    }
-
-    @Override
-    public View onCreateView(@NonNull final LayoutInflater inflater,
-                             @Nullable final ViewGroup container,
-                             @Nullable final Bundle savedInstanceState) {
-        return inflater.inflate(R.layout.fragment_playlist, container, false);
-    }
-
-    @Override
-    public void onResume() {
-        super.onResume();
-        if (activity != null) {
-            displaySortMode(sortMode);
-        }
-    }
-
-    @Override
-    public void onCreateOptionsMenu(@NonNull final Menu menu,
-                                    @NonNull final MenuInflater inflater) {
-        super.onCreateOptionsMenu(menu, inflater);
-        inflater.inflate(R.menu.menu_history, menu);
-    }
-
-    ///////////////////////////////////////////////////////////////////////////
-    // Fragment LifeCycle - Views
-    ///////////////////////////////////////////////////////////////////////////
-
-    @Override
-    protected void initViews(final View rootView, final Bundle savedInstanceState) {
-        super.initViews(rootView, savedInstanceState);
-        if (!useAsFrontPage) {
-            setTitle(getString(R.string.title_last_played));
-        }
-    }
-
-    @Override
-    protected Supplier<View> getListHeaderSupplier() {
-        headerBinding = StatisticPlaylistControlBinding.inflate(activity.getLayoutInflater(),
-                itemsList, false);
-        playlistControlBinding = headerBinding.playlistControl;
-
-        return headerBinding::getRoot;
-    }
-
-    @Override
-    protected void initListeners() {
-        super.initListeners();
-
-        itemListAdapter.setSelectedListener(new OnClickGesture<>() {
-            @Override
-            public void selected(final LocalItem selectedItem) {
-                if (selectedItem instanceof StreamStatisticsEntry) {
-                    final StreamEntity item =
-                            ((StreamStatisticsEntry) selectedItem).getStreamEntity();
-                    NavigationHelper.openVideoDetailFragment(requireContext(), getFM(),
-                            item.getServiceId(), item.getUrl(), item.getTitle(), null, false);
-                }
-            }
-
-            @Override
-            public void held(final LocalItem selectedItem) {
-                if (selectedItem instanceof StreamStatisticsEntry) {
-                    showInfoItemDialog((StreamStatisticsEntry) selectedItem);
-                }
-            }
+        sorting = new HistoryState(List.of(
+                getString(StatisticSortMode.LAST_PLAYED.getResourceId()),
+                getString(StatisticSortMode.MOST_PLAYED.getResourceId())), index -> {
+            sortMode = StatisticSortMode.values()[index];
+            startLoading(true);
         });
     }
 
+    @NonNull
     @Override
-    public boolean onOptionsItemSelected(final MenuItem item) {
-        if (item.getItemId() == R.id.action_history_clear) {
+    protected View createPage() {
+        return LocalPages.history(this, sorting, localItems, status, this,
+                PlayButtonHelper.playEvents(activity, this));
+    }
+
+    ///////////////////////////////////////////////////////////////////////////
+    // What the page asks for
+    ///////////////////////////////////////////////////////////////////////////
+
+    @Override
+    public void onPicked(@NonNull final LocalItem selectedItem) {
+        if (selectedItem instanceof StreamStatisticsEntry) {
+            final StreamEntity item = ((StreamStatisticsEntry) selectedItem).getStreamEntity();
+            NavigationHelper.openVideoDetailFragment(requireContext(), getFM(),
+                    item.getServiceId(), item.getUrl(), item.getTitle(), null, false);
+        }
+    }
+
+    @Override
+    public void onHeld(@NonNull final LocalItem selectedItem) {
+        if (selectedItem instanceof StreamStatisticsEntry) {
+            showInfoItemDialog((StreamStatisticsEntry) selectedItem);
+        }
+    }
+
+    @NonNull
+    @Override
+    public List<Choice> menu() {
+        final List<Choice> choices = new ArrayList<>();
+        choices.add(new Choice(getString(R.string.clear_views_history_title),
+                WindTunnelIcons.INSTANCE.getDelete(), false, () -> {
             HistorySettingsFragment
                     .openDeleteWatchHistoryDialog(requireContext(), recordManager, disposables);
-        } else {
-            return super.onOptionsItemSelected(item);
-        }
-        return true;
+            return Unit.INSTANCE;
+        }));
+        choices.addAll(super.menu());
+        return choices;
     }
 
     ///////////////////////////////////////////////////////////////////////////
@@ -186,21 +145,8 @@ public class StatisticsPlaylistFragment
     ///////////////////////////////////////////////////////////////////////////
 
     @Override
-    public void onPause() {
-        super.onPause();
-        itemsListState = Objects.requireNonNull(itemsList.getLayoutManager()).onSaveInstanceState();
-    }
-
-    @Override
     public void onDestroyView() {
         super.onDestroyView();
-
-        if (itemListAdapter != null) {
-            itemListAdapter.unsetSelectedListener();
-        }
-
-        headerBinding = null;
-        playlistControlBinding = null;
 
         if (databaseSubscription != null) {
             databaseSubscription.cancel();
@@ -212,7 +158,6 @@ public class StatisticsPlaylistFragment
     public void onDestroy() {
         super.onDestroy();
         recordManager = null;
-        itemsListState = null;
     }
 
     ///////////////////////////////////////////////////////////////////////////
@@ -255,29 +200,13 @@ public class StatisticsPlaylistFragment
     @Override
     public void handleResult(@NonNull final List<StreamStatisticsEntry> result) {
         super.handleResult(result);
-        if (itemListAdapter == null) {
-            return;
-        }
-
-        playlistControlBinding.getRoot().setVisibility(View.VISIBLE);
-
-        itemListAdapter.clearStreamItemList();
 
         if (result.isEmpty()) {
+            localItems.clearStreamItemList();
             showEmptyState();
             return;
         }
-
-        itemListAdapter.addItems(processResult(result));
-        if (itemsListState != null && itemsList.getLayoutManager() != null) {
-            itemsList.getLayoutManager().onRestoreInstanceState(itemsListState);
-            itemsListState = null;
-        }
-
-        PlayButtonHelper.initPlaylistControlClickListener(activity, playlistControlBinding, this);
-
-        headerBinding.sortButton.setOnClickListener(view -> toggleSortMode());
-
+        localItems.set(processResult(result));
         hideLoading();
     }
 
@@ -297,24 +226,8 @@ public class StatisticsPlaylistFragment
     // Utils
     //////////////////////////////////////////////////////////////////////////*/
 
-    private void toggleSortMode() {
-        if (sortMode == StatisticSortMode.LAST_PLAYED) {
-            sortMode = StatisticSortMode.MOST_PLAYED;
-            setTitle(getString(R.string.title_most_played));
-            headerBinding.sortButtonIcon.setImageResource(R.drawable.ic_history);
-            headerBinding.sortButtonText.setText(R.string.title_last_played);
-        } else {
-            sortMode = StatisticSortMode.LAST_PLAYED;
-            setTitle(getString(R.string.title_last_played));
-            headerBinding.sortButtonIcon.setImageResource(
-                R.drawable.ic_filter_list);
-            headerBinding.sortButtonText.setText(R.string.title_most_played);
-        }
-        startLoading(true);
-    }
-
     private PlayQueue getPlayQueueStartingAt(final StreamStatisticsEntry infoItem) {
-        return getPlayQueue(Math.max(itemListAdapter.getItemsList().indexOf(infoItem), 0));
+        return getPlayQueue(Math.max(localItems.getItemsList().indexOf(infoItem), 0));
     }
 
     private void showInfoItemDialog(final StreamStatisticsEntry item) {
@@ -331,7 +244,7 @@ public class StatisticsPlaylistFragment
                     .setAction(
                             StreamDialogDefaultEntry.DELETE,
                             (f, i) -> deleteEntry(
-                                    Math.max(itemListAdapter.getItemsList().indexOf(item), 0)))
+                                    Math.max(localItems.getItemsList().indexOf(item), 0)))
                     .create()
                     .show();
         } catch (final IllegalArgumentException e) {
@@ -340,7 +253,7 @@ public class StatisticsPlaylistFragment
     }
 
     private void deleteEntry(final int index) {
-        final LocalItem infoItem = itemListAdapter.getItemsList().get(index);
+        final LocalItem infoItem = localItems.getItemsList().get(index);
         if (infoItem instanceof StreamStatisticsEntry) {
             final StreamStatisticsEntry entry = (StreamStatisticsEntry) infoItem;
             final Disposable onDelete = recordManager
@@ -370,11 +283,7 @@ public class StatisticsPlaylistFragment
     }
 
     private PlayQueue getPlayQueue(final int index) {
-        if (itemListAdapter == null) {
-            return new SinglePlayQueue(Collections.emptyList(), 0);
-        }
-
-        final List<LocalItem> infoItems = itemListAdapter.getItemsList();
+        final List<LocalItem> infoItems = localItems.getItemsList();
         final List<StreamInfoItem> streamInfoItems = new ArrayList<>(infoItems.size());
         for (final LocalItem item : infoItems) {
             if (item instanceof StreamStatisticsEntry) {
@@ -382,11 +291,6 @@ public class StatisticsPlaylistFragment
             }
         }
         return new SinglePlayQueue(streamInfoItems, index);
-    }
-
-    private void displaySortMode(final StatisticSortMode mode) {
-        final int resourceIdOfSortMode = mode.getResourceId();
-        setTitle(getString(resourceIdOfSortMode));
     }
 
     private enum StatisticSortMode {

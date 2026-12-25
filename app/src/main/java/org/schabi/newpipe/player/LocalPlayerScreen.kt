@@ -67,6 +67,7 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -92,8 +93,8 @@ import org.schabi.newpipe.windtunnel.IconTap
 import org.schabi.newpipe.windtunnel.LimitedTextSize
 import org.schabi.newpipe.windtunnel.Obstacle
 import org.schabi.newpipe.windtunnel.VideoPicture
-import org.schabi.newpipe.windtunnel.WindTunnel
 import org.schabi.newpipe.windtunnel.WindTunnelIcons
+import org.schabi.newpipe.windtunnel.WindTunnelOnVideo as WindTunnel
 
 /** What the screen has to leave to the activity. */
 internal interface LocalPlayerEvents {
@@ -109,6 +110,9 @@ internal interface LocalPlayerEvents {
 
 /** What is known about the video from outside. */
 internal class VideoLabel(val title: String, val channel: String?, val videoId: String?)
+
+/** The line across the page is where the light of the picture ends. */
+private val PAGE = Brush.verticalGradient(0f to WindTunnel.Deep, 0.36f to WindTunnel.Deep, 0.46f to Color(0xFF0C4A55), 1f to Color(0xFF04191F))
 
 /**
  * @param full the video takes the whole screen, with controls on top that hide by themselves
@@ -132,7 +136,7 @@ internal fun LocalPlayerScreen(
     BackHandler(full && !popped) { events.showFullScreen(false) }
 
     val wide = full || popped
-    BoxWithConstraints(Modifier.fillMaxSize().background(if (wide) Brush.verticalGradient(listOf(Color.Black, Color.Black)) else WindTunnel.PlayerBackground)) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(if (wide) Brush.verticalGradient(listOf(Color.Black, Color.Black)) else PAGE)) {
         val statusBar = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() }
         val videoTop = statusBar + TOP_BAR
         val videoHeight = maxWidth * 9 / 16
@@ -249,27 +253,23 @@ private fun PageControls(player: LocalPlayer, modifier: Modifier, events: LocalP
         val controlsY = 112f + room * 0.66f
         val scale = min(width / 360f, room / 290f).coerceIn(0.7f, 1.15f)
 
-        val clock by remember(player) { derivedStateOf { formatClock(player.positionMs) } }
-        val left by remember(player) { derivedStateOf { formatClock(player.durationMs - player.positionMs) } }
-        val total = formatClock(player.durationMs)
-
         // the lines leave room for the widest digits, so that they do not twitch every second
+        val widestClock by remember(player) { derivedStateOf { formatClock(player.positionMs).widest() } }
+        val widestRest by remember(player) { derivedStateOf { formatClock(player.durationMs - player.positionMs).widest() } }
         val measurer = rememberTextMeasurer()
         val density = LocalDensity.current.density
-        val clockWidth = remember(clock.length, density) { measurer.measure(clock.widest(), WindTunnel.Clock).size.width / density }
-        val widestLeft = stringResource(R.string.downloads_time_left, left.widest())
-        val widestTotal = stringResource(R.string.local_player_of_total, total.widest())
+        val clockWidth = remember(widestClock, density) { measurer.measure(widestClock, WindTunnel.Clock).size.width / density }
+        val widestLeft = stringResource(R.string.downloads_time_left, widestRest)
+        val widestTotal = stringResource(R.string.local_player_of_total, formatClock(player.durationMs).widest())
         val leftWidth = remember(widestLeft, widestTotal, density) {
             listOf(widestLeft, widestTotal).maxOf { measurer.measure(it, WindTunnel.LabelStrong).size.width } / density
         }
 
-        val scene = remember(width, height, player.bookmarks, player.durationMs, clockWidth, leftWidth, controlsY, scale) {
+        val scene = remember(width, height, clockWidth, leftWidth, controlsY, scale) {
             CurrentScene(
                 width = width,
                 height = height,
                 timelineY = timelineY,
-                marks = player.bookmarks.map { player.xOf(it, width) },
-                headRadius = HEAD_RADIUS,
                 still = listOf(
                     box(17f, 24f + clockWidth + 22f, clockY, 25f),
                     box(width - 24f - leftWidth - 12f, width - 18f, clockY, 22f)
@@ -278,7 +278,7 @@ private fun PageControls(player: LocalPlayer, modifier: Modifier, events: LocalP
                 }
             )
         }
-        Timeline(player, scene, Modifier.fillMaxSize())
+        Timeline(player, scene, HEAD_RADIUS, Modifier.fillMaxSize())
 
         // times of the bookmarks, as far as they have room next to each other
         var last = -100f
@@ -294,8 +294,8 @@ private fun PageControls(player: LocalPlayer, modifier: Modifier, events: LocalP
             )
         }
 
-        Text(clock, Modifier.padding(start = 24.dp).centerAt(null, clockY.dp), style = WindTunnel.Clock)
-        TimeLeft(left, total, Modifier.align(Alignment.TopEnd).padding(end = 24.dp).centerAt(null, clockY.dp))
+        Clock(player, WindTunnel.Clock, Modifier.padding(start = 24.dp).centerAt(null, clockY.dp))
+        TimeLeft(player, Modifier.align(Alignment.TopEnd).padding(end = 24.dp).centerAt(null, clockY.dp))
 
         PlayControls(player, events, scale) { index, control ->
             Box(Modifier.centerAt((width / 2 + CONTROLS[index].first * scale).dp, controlsY.dp)) { control() }
@@ -346,41 +346,6 @@ private fun PlayControls(player: LocalPlayer, events: LocalPlayerEvents, scale: 
 }
 
 @Composable
-private fun RoundButton(size: Dp, description: String, onClick: () -> Unit, icon: ImageVector? = null, text: String = "") {
-    Box(
-        Modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(WindTunnel.Control)
-            .border(1.5.dp, WindTunnel.Milk.copy(alpha = 0.75f), CircleShape)
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = description },
-        contentAlignment = Alignment.Center
-    ) {
-        if (icon != null) Icon(icon, null, Modifier.size(size * 0.48f)) else Text(text, style = WindTunnel.EpisodeTitle.copy(fontSize = 15.sp))
-    }
-}
-
-@Composable
-private fun TimeLeft(left: String, total: String, modifier: Modifier, oneLine: Boolean = false) {
-    val sentence = stringResource(R.string.downloads_time_left, left)
-    val text = buildAnnotatedString {
-        append(sentence)
-        val start = sentence.indexOf(left)
-        if (start >= 0) addStyle(SpanStyle(fontWeight = FontWeight.Medium), start, start + left.length)
-    }
-    val rest = stringResource(R.string.local_player_of_total, total)
-    if (oneLine) {
-        Text(text + AnnotatedString(" $rest"), modifier, style = WindTunnel.Label.copy(fontSize = 13.sp))
-    } else {
-        Column(modifier, horizontalAlignment = Alignment.End) {
-            Text(text, style = WindTunnel.Label.copy(fontSize = 13.sp, lineHeight = 17.5.sp), textAlign = TextAlign.End)
-            Text(rest, style = WindTunnel.Label.copy(fontSize = 13.sp, lineHeight = 17.5.sp), textAlign = TextAlign.End)
-        }
-    }
-}
-
-@Composable
 private fun Actions(
     player: LocalPlayer,
     events: LocalPlayerEvents,
@@ -410,113 +375,6 @@ private fun Actions(
         }
     }
 }
-
-@Composable
-private fun Action(icon: ImageVector, label: String, onClick: () -> Unit, longClickLabel: String? = null, onLongClick: (() -> Unit)? = null) {
-    Row(
-        Modifier
-            .height(48.dp)
-            .clip(CircleShape)
-            .combinedClickable(role = Role.Button, onLongClickLabel = longClickLabel, onLongClick = onLongClick, onClick = onClick)
-            .padding(horizontal = 7.dp),
-        Arrangement.spacedBy(6.dp),
-        Alignment.CenterVertically
-    ) {
-        Icon(icon, null, Modifier.size(22.dp))
-        Text(label, maxLines = 1, style = WindTunnel.Label.copy(fontSize = 13.sp))
-    }
-}
-
-// ---------------------------------------------------------------------- the timeline
-
-/** Half of the current-position marker, and the least distance of the timeline's ends from the edge. */
-private const val HEAD_RADIUS = 17f
-private const val EDGE = 19f
-
-private fun LocalPlayer.xOf(ms: Long, width: Float): Float = EDGE + (width - 2 * EDGE) * if (durationMs > 0) (ms.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
-
-private fun LocalPlayer.timeAt(x: Float, width: Float): Long = (((x - EDGE) / (width - 2 * EDGE)).coerceIn(0f, 1f) * durationMs).toLong()
-
-/** The lines with the bookmarks and the current position on them. Drag anywhere on the band to seek, tap a bookmark to go there. */
-@Composable
-private fun Timeline(player: LocalPlayer, scene: CurrentScene, modifier: Modifier) {
-    // in whole pixels: in a long video the marker needs seconds to move by one
-    val density = LocalDensity.current.density
-    val head by remember(player, scene.width, density) {
-        derivedStateOf { (player.xOf(player.positionMs, scene.width) * density).roundToInt() / density }
-    }
-    val seconds by remember(player) { derivedStateOf { player.positionMs / 1000 } }
-    val picture = rememberCurrent(scene) { head }
-    Box(
-        modifier.drawBehind {
-            val start = Offset(-scene.bleed.dp.toPx(), 0f)
-            picture.rest?.let { drawImage(it, start) }
-            picture.timeline?.let { drawImage(it, start) }
-            val y = scene.timelineY.dp.toPx()
-            for (mark in scene.marks) {
-                val center = Offset(mark.dp.toPx(), y)
-                val passed = mark <= head
-                drawCircle(if (passed) WindTunnel.Saffron else MARK_AHEAD, MARK_RADIUS.dp.toPx(), center)
-                drawCircle(if (passed) WindTunnel.Saffron else WindTunnel.Milk, MARK_RADIUS.dp.toPx(), center, style = Stroke(1.6.dp.toPx()))
-            }
-            val center = Offset(head.dp.toPx(), y)
-            drawCircle(WindTunnel.Coral, scene.headRadius.dp.toPx(), center)
-            drawCircle(WindTunnel.Ink, scene.headRadius.dp.toPx() * 0.3f, center)
-        }
-    ) {
-        val marks by rememberUpdatedState(player.bookmarks)
-        val description = stringResource(R.string.local_player_timeline)
-        val position = stringResource(R.string.local_player_position, formatClock(seconds * 1000), formatClock(player.durationMs))
-        Box(
-            Modifier
-                .offset(y = (scene.timelineY - TOUCH / 2).dp)
-                .fillMaxWidth()
-                .height(TOUCH.dp)
-                .systemGestureExclusion()
-                .semantics {
-                    contentDescription = description
-                    stateDescription = position
-                    val duration = player.durationMs.toFloat()
-                    progressBarRangeInfo = ProgressBarRangeInfo((seconds * 1000f).coerceIn(0f, duration), 0f..duration)
-                    setProgress {
-                        player.seekTo(it.toLong())
-                        true
-                    }
-                }
-                .pointerInput(player, scene.width) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown()
-                        if (player.durationMs <= 0) return@awaitEachGesture
-                        down.consume()
-                        val start = down.position.x.toDp().value
-                        // grabbing the marker itself must not make it jump
-                        val headX = player.xOf(player.positionMs, scene.width)
-                        val grab = if (abs(headX - start) < GRAB) headX - start else 0f
-                        var moved = false
-                        var x = start
-                        if (grab == 0f) player.scrubTo(player.timeAt(start, scene.width))
-                        val released = drag(down.id) {
-                            x += it.positionChange().x.toDp().value
-                            moved = moved || abs(x - start) > viewConfiguration.touchSlop.toDp().value
-                            if (moved) player.scrubTo(player.timeAt(x + grab, scene.width))
-                            it.consume()
-                        }
-                        val mark = if (moved || !released) null else marks.minByOrNull { abs(player.xOf(it, scene.width) - start) }?.takeIf { abs(player.xOf(it, scene.width) - start) < GRAB }
-                        if (mark != null) {
-                            player.scrubTo(mark)
-                            player.finishScrub(mark)
-                        } else {
-                            player.finishScrub()
-                        }
-                    }
-                }
-        )
-    }
-}
-
-private const val TOUCH = 72f
-private const val GRAB = 20f
-private val MARK_AHEAD = Color(0xFF0A3A42)
 
 // ---------------------------------------------------------------------- full screen
 
@@ -573,16 +431,14 @@ private fun FullScreenControls(
                 }
 
                 Column(Modifier.align(Alignment.BottomCenter)) {
-                    val clock by remember(player) { derivedStateOf { formatClock(player.positionMs) } }
-                    val left by remember(player) { derivedStateOf { formatClock(player.durationMs - player.positionMs) } }
                     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), Arrangement.SpaceBetween, Alignment.Bottom) {
-                        Text(clock, style = WindTunnel.Clock.copy(fontSize = 30.sp, lineHeight = 32.sp))
-                        TimeLeft(left, formatClock(player.durationMs), Modifier.padding(bottom = 3.dp), oneLine = true)
+                        Clock(player, WindTunnel.Clock.copy(fontSize = 30.sp, lineHeight = 32.sp))
+                        TimeLeft(player, Modifier.padding(bottom = 3.dp), oneLine = true)
                     }
-                    val scene = remember(width, side, player.bookmarks, player.durationMs) {
-                        CurrentScene(width, FULL_TIMELINE, FULL_TIMELINE / 2, player.bookmarks.map { player.xOf(it, width) }, 14f, emptyList(), side.value)
+                    val scene = remember(width, side) {
+                        CurrentScene(width, FULL_TIMELINE, FULL_TIMELINE / 2, emptyList(), CurrentScene.BAND_LINES_SLIM, side.value)
                     }
-                    Timeline(player, scene, Modifier.fillMaxWidth().height(FULL_TIMELINE.dp))
+                    Timeline(player, scene, FULL_HEAD_RADIUS, Modifier.fillMaxWidth().height(FULL_TIMELINE.dp))
                     Actions(player, events, true, Modifier.padding(horizontal = 4.dp), onSheet, brief = width < 420)
                 }
             }
@@ -590,20 +446,8 @@ private fun FullScreenControls(
     }
 }
 
-private const val FULL_TIMELINE = 78f
 private const val CONTROLS_STAY_MS = 3500L
-private val SHADE = Color(0xFF04191F)
 
 // ---------------------------------------------------------------------- helpers
 
 private val TOP_BAR = 58.dp
-
-private fun String.widest() = replace(Regex("\\d"), "0")
-
-/** Puts the middle of something at a spot of the surrounding box; null keeps the position in that direction. */
-private fun Modifier.centerAt(x: Dp?, y: Dp) = layout { measurable, constraints ->
-    val content = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
-    layout(content.width, 0) {
-        content.place(if (x != null) x.roundToPx() - content.width / 2 else 0, y.roundToPx() - content.height / 2)
-    }
-}

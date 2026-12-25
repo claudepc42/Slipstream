@@ -6,63 +6,45 @@
 package org.schabi.newpipe.util
 
 import android.content.Context
-import android.view.View
-import android.view.View.OnLongClickListener
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.preference.PreferenceManager
 import org.schabi.newpipe.R
-import org.schabi.newpipe.databinding.PlaylistControlBinding
 import org.schabi.newpipe.fragments.list.playlist.PlaylistControlViewHolder
 import org.schabi.newpipe.player.PlayerType
+import org.schabi.newpipe.windtunnel.PlayEvents
 
 /**
  * Utility class for play buttons and their respective click listeners.
  */
 object PlayButtonHelper {
     /**
-     * Initialize [OnClickListener][View.OnClickListener]
-     * and [OnLongClickListener][OnLongClickListener] for playlist control
-     * buttons defined in [R.layout.playlist_control].
-     *
-     * @param activity The activity to use for the [Toast][Toast].
-     * @param playlistControlBinding The binding of the
-     * [playlist control layout][R.layout.playlist_control].
-     * @param fragment The fragment to get the play queue from.
+     * @param activity where the player and messages are shown
+     * @param source has the videos to play
+     * @return what the round buttons above a list of videos do
      */
     @JvmStatic
-    fun initPlaylistControlClickListener(
-        activity: AppCompatActivity,
-        playlistControlBinding: PlaylistControlBinding,
-        fragment: PlaylistControlViewHolder
-    ) {
-        // click listener
-        playlistControlBinding.playlistCtrlPlayAllButton.setOnClickListener {
-            NavigationHelper.playOnMainPlayer(activity, fragment.getPlayQueue())
-            showHoldToAppendToastIfNeeded(activity)
-        }
-        playlistControlBinding.playlistCtrlPlayPopupButton.setOnClickListener {
-            NavigationHelper.playOnPopupPlayer(activity, fragment.getPlayQueue(), false)
-            showHoldToAppendToastIfNeeded(activity)
-        }
-        playlistControlBinding.playlistCtrlPlayBgButton.setOnClickListener {
-            NavigationHelper.playOnBackgroundPlayer(activity, fragment.getPlayQueue(), false)
+    fun playEvents(activity: AppCompatActivity, source: PlaylistControlViewHolder): PlayEvents = object : PlayEvents {
+        override fun playAll() {
+            NavigationHelper.playOnMainPlayer(activity, source.playQueue)
             showHoldToAppendToastIfNeeded(activity)
         }
 
-        // long click listener
-        playlistControlBinding.playlistCtrlPlayAllButton.setOnLongClickListener {
-            NavigationHelper.enqueueOnPlayer(activity, fragment.getPlayQueue(), PlayerType.MAIN)
-            true
+        override fun playInBackground() {
+            NavigationHelper.playOnBackgroundPlayer(activity, source.playQueue, false)
+            showHoldToAppendToastIfNeeded(activity)
         }
-        playlistControlBinding.playlistCtrlPlayPopupButton.setOnLongClickListener {
-            NavigationHelper.enqueueOnPlayer(activity, fragment.getPlayQueue(), PlayerType.POPUP)
-            true
+
+        override fun playInPopup() {
+            NavigationHelper.playOnPopupPlayer(activity, source.playQueue, false)
+            showHoldToAppendToastIfNeeded(activity)
         }
-        playlistControlBinding.playlistCtrlPlayBgButton.setOnLongClickListener {
-            NavigationHelper.enqueueOnPlayer(activity, fragment.getPlayQueue(), PlayerType.AUDIO)
-            true
-        }
+
+        override fun addToPlayer() = NavigationHelper.enqueueOnPlayer(activity, source.playQueue, PlayerType.MAIN)
+
+        override fun addToBackground() = NavigationHelper.enqueueOnPlayer(activity, source.playQueue, PlayerType.AUDIO)
+
+        override fun addToPopup() = NavigationHelper.enqueueOnPlayer(activity, source.playQueue, PlayerType.POPUP)
     }
 
     /**

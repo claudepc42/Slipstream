@@ -6,13 +6,9 @@ import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
 import android.text.TextUtils;
-import android.text.util.Linkify;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.Button;
-import android.widget.EditText;
-import android.widget.TextView;
 
 import androidx.activity.result.ActivityResult;
 import androidx.activity.result.ActivityResultLauncher;
@@ -20,12 +16,11 @@ import androidx.activity.result.contract.ActivityResultContracts.StartActivityFo
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.StringRes;
-import androidx.appcompat.app.ActionBar;
-import androidx.core.text.util.LinkifyCompat;
 
 import com.evernote.android.state.State;
 
 import org.schabi.newpipe.BaseFragment;
+import org.schabi.newpipe.MainMenu;
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.error.ErrorInfo;
 import org.schabi.newpipe.error.ErrorUtil;
@@ -51,14 +46,6 @@ public class SubscriptionsImportFragment extends BaseFragment {
 
     @StringRes
     private int instructionsString;
-
-    /*//////////////////////////////////////////////////////////////////////////
-    // Views
-    //////////////////////////////////////////////////////////////////////////*/
-
-    private TextView infoTextView;
-    private EditText inputText;
-    private Button inputButton;
 
     private final ActivityResultLauncher<Intent> requestImportFileLauncher =
             registerForActivityResult(new StartActivityForResult(), this::requestImportFileResult);
@@ -103,63 +90,32 @@ public class SubscriptionsImportFragment extends BaseFragment {
     public View onCreateView(@NonNull final LayoutInflater inflater,
                              @Nullable final ViewGroup container,
                              final Bundle savedInstanceState) {
-        return inflater.inflate(R.layout.fragment_import, container, false);
-    }
-
-    /*/////////////////////////////////////////////////////////////////////////
-    // Fragment Views
-    /////////////////////////////////////////////////////////////////////////*/
-
-    @Override
-    protected void initViews(final View rootView, final Bundle savedInstanceState) {
-        super.initViews(rootView, savedInstanceState);
-
-        inputButton = rootView.findViewById(R.id.input_button);
-        inputText = rootView.findViewById(R.id.input_text);
-
-        infoTextView = rootView.findViewById(R.id.info_text_view);
-
         // TODO: Support services that can import from more than one source
         //  (show the option to the user)
-        if (supportedSources.contains(CHANNEL_URL)) {
-            inputButton.setText(R.string.import_title);
-            inputText.setVisibility(View.VISIBLE);
-            inputText.setHint(ServiceHelper.getImportInstructionsHint(currentServiceId));
-        } else {
-            inputButton.setText(R.string.import_file_title);
-        }
-
-        if (instructionsString != 0) {
-            if (TextUtils.isEmpty(relatedUrl)) {
-                setInfoText(getString(instructionsString));
-            } else {
-                setInfoText(getString(instructionsString, relatedUrl));
-            }
-        } else {
-            setInfoText("");
-        }
-
-        final ActionBar supportActionBar = activity.getSupportActionBar();
-        if (supportActionBar != null) {
-            supportActionBar.setDisplayShowTitleEnabled(true);
-            setTitle(getString(R.string.import_title));
-        }
+        final boolean fromUrl = supportedSources.contains(CHANNEL_URL);
+        return ImportPages.create(this, getInstructions(),
+                fromUrl ? getString(ServiceHelper.getImportInstructionsHint(currentServiceId))
+                        : null,
+                MainMenu.buttons(requireActivity()), this::onImportClicked);
     }
 
-    @Override
-    protected void initListeners() {
-        super.initListeners();
-        inputButton.setOnClickListener(v -> onImportClicked());
+    @NonNull
+    private String getInstructions() {
+        if (instructionsString == 0) {
+            return "";
+        }
+        return TextUtils.isEmpty(relatedUrl) ? getString(instructionsString)
+                : getString(instructionsString, relatedUrl);
     }
 
-    private void onImportClicked() {
-        if (inputText.getVisibility() == View.VISIBLE) {
-            final String value = inputText.getText().toString();
-            if (!value.isEmpty()) {
-                onImportUrl(value);
-            }
-        } else {
+    /**
+     * @param value an address, or nothing for a file
+     */
+    private void onImportClicked(@NonNull final String value) {
+        if (!supportedSources.contains(CHANNEL_URL)) {
             onImportFile();
+        } else if (!value.isEmpty()) {
+            onImportUrl(value);
         }
     }
 
@@ -207,10 +163,5 @@ public class SubscriptionsImportFragment extends BaseFragment {
         supportedSources = Collections.emptyList();
         relatedUrl = null;
         instructionsString = 0;
-    }
-
-    private void setInfoText(final String infoString) {
-        infoTextView.setText(infoString);
-        LinkifyCompat.addLinks(infoTextView, Linkify.WEB_URLS);
     }
 }

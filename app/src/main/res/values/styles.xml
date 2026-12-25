@@ -1,172 +1,122 @@
 <resources>
 
-    <!-- Opening Theme -->
-    <style name="Base.V21.OpeningTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
-        <item name="colorPrimary">@android:color/transparent</item>
-        <item name="colorPrimaryDark">@android:color/transparent</item>
-        <item name="colorAccent">@android:color/transparent</item>
-
+    <!-- The first moment, before anything is there to be shown -->
+    <style name="OpeningTheme" parent="Theme.AppCompat.NoActionBar">
         <item name="android:windowBackground">@drawable/splash_background</item>
-    </style>
-    <style name="Base.OpeningTheme" parent="Base.V21.OpeningTheme">
-        <item name="android:navigationBarColor">@color/light_youtube_primary_color</item>
-    </style>
-    <style name="OpeningTheme" parent="Base.OpeningTheme" />
-
-    <!-- Base Theme -->
-    <style name="Base.V21" parent="Theme.AppCompat.DayNight.NoActionBar">
-        <item name="actionColor">@color/white</item>
-        <item name="floatingActionButtonStyle">@style/FloatingActionButtonTheme</item>
-        <item name="toolbarSearchColor">@color/white</item>
-        <item name="colorControlActivated">?attr/colorPrimary</item>
-    </style>
-    <style name="Base" parent="Base.V21"/>
-
-    <!-- Light Theme -->
-    <style name="Base.V21.LightTheme" parent="Base">
-        <item name="colorPrimary">@color/light_youtube_primary_color</item>
-        <item name="colorPrimaryDark">@color/light_youtube_primary_color</item>
-        <item name="colorAccent">@color/light_youtube_accent_color</item>
-        <item name="android:windowBackground">@color/light_background_color</item>
-        <item name="windowBackground">@color/light_background_color</item>
-
-        <item name="separator_color">@color/light_separator_color</item>
-        <item name="contrast_background_color">@color/light_contrast_background_color</item>
-        <item name="checked_selector">@drawable/selector_checked_light</item>
-        <item name="focused_selector">@drawable/selector_focused_light</item>
-        <item name="toolbar_shadow">@drawable/toolbar_shadow_light</item>
-        <item name="selector">@drawable/selector_light</item>
-        <item name="colorControlHighlight">@color/light_ripple_color</item>
-        <item name="progress_horizontal_drawable">@drawable/progress_youtube_horizontal_light</item>
-        <item name="card_item_background_color">@color/light_card_item_background_color</item>
-        <item name="card_item_contrast_color">@color/light_card_item_contrast_color</item>
-        <item name="border_color">@color/light_border_color</item>
-        <item name="dashed_border">@drawable/dashed_border_light</item>
-    </style>
-    <style name="Base.LightTheme" parent="Base.V21.LightTheme" />
-    <style name="LightTheme" parent="Base.LightTheme"/>
-
-    <!-- Dark Theme -->
-    <style name="Base.V21.DarkTheme" parent="Base">
-        <item name="colorPrimary">@color/dark_youtube_primary_color</item>
-        <item name="colorPrimaryDark">@color/dark_youtube_primary_color</item>
-        <item name="colorAccent">@color/dark_youtube_accent_color</item>
-        <item name="android:windowBackground">@color/dark_background_color</item>
-        <item name="windowBackground">@color/dark_background_color</item>
-
-        <item name="separator_color">@color/dark_separator_color</item>
-        <item name="contrast_background_color">@color/dark_contrast_background_color</item>
-        <item name="checked_selector">@drawable/selector_checked_dark</item>
-        <item name="focused_selector">@drawable/selector_focused_dark</item>
-        <item name="toolbar_shadow">@drawable/toolbar_shadow_dark</item>
-        <item name="selector">@drawable/selector_dark</item>
-        <item name="colorControlHighlight">@color/dark_ripple_color</item>
-        <item name="progress_horizontal_drawable">@drawable/progress_youtube_horizontal_dark</item>
-        <item name="card_item_background_color">@color/dark_card_item_background_color</item>
-        <item name="card_item_contrast_color">@color/dark_card_item_contrast_color</item>
-        <item name="border_color">@color/dark_border_color</item>
-        <item name="dashed_border">@drawable/dashed_border_dark</item>
-    </style>
-    <style name="Base.DarkTheme" parent="Base.V21.DarkTheme" />
-    <style name="DarkTheme" parent="Base.DarkTheme"/>
-
-    <!-- Black Theme -->
-    <style name="Base.V21.BlackTheme" parent="DarkTheme">
-        <item name="android:windowBackground">@color/black_background_color</item>
-        <item name="windowBackground">@color/black_background_color</item>
-
-        <item name="separator_color">@color/black_separator_color</item>
-        <item name="contrast_background_color">@color/black_contrast_background_color</item>
-
-        <item name="card_item_background_color">@color/black_card_item_background_color</item>
-        <item name="card_item_contrast_color">@color/black_card_item_contrast_color</item>
-        <item name="border_color">@color/black_border_color</item>
-        <item name="dashed_border">@drawable/dashed_border_black</item>
-    </style>
-    <style name="Base.BlackTheme" parent="Base.V21.BlackTheme" />
-    <style name="BlackTheme" parent="Base.BlackTheme"/>
-
-    <!-- Dialogs -->
-    <style name="LightDialogTheme" parent="Theme.AppCompat.DayNight.Dialog">
-        <item name="colorPrimary">@color/light_youtube_primary_color</item>
-        <item name="colorPrimaryDark">@color/light_youtube_primary_color</item>
-        <item name="colorAccent">@color/light_youtube_accent_color</item>
-        <item name="android:windowBackground">@color/light_dialog_background_color</item>
-        <item name="windowBackground">@color/light_dialog_background_color</item>
-    </style>
-
-    <style name="DarkDialogTheme" parent="Theme.AppCompat.DayNight.Dialog">
-        <item name="colorPrimary">@color/dark_youtube_primary_color</item>
-        <item name="colorPrimaryDark">@color/dark_youtube_primary_color</item>
-        <item name="colorAccent">@color/dark_youtube_accent_color</item>
-        <item name="android:windowBackground">@color/dark_dialog_background_color</item>
-        <item name="windowBackground">@color/dark_dialog_background_color</item>
-    </style>
-
-    <style name="LightDialogMinWidthTheme" parent="Theme.AppCompat.DayNight.Dialog.MinWidth">
-        <item name="colorPrimary">@color/light_youtube_primary_color</item>
-        <item name="colorPrimaryDark">@color/light_youtube_primary_color</item>
-        <item name="colorAccent">@color/light_youtube_accent_color</item>
-        <item name="android:windowBackground">@color/light_dialog_background_color</item>
-        <item name="windowBackground">@color/light_dialog_background_color</item>
-    </style>
-
-    <style name="DarkDialogMinWidthTheme" parent="Theme.AppCompat.DayNight.Dialog.MinWidth">
-        <item name="colorPrimary">@color/dark_youtube_primary_color</item>
-        <item name="colorPrimaryDark">@color/dark_youtube_primary_color</item>
-        <item name="colorAccent">@color/dark_youtube_accent_color</item>
-        <item name="android:windowBackground">@color/dark_dialog_background_color</item>
-        <item name="windowBackground">@color/dark_dialog_background_color</item>
-    </style>
-
-    <!-- Settings -->
-    <style name="LightSettingsTheme" parent="LightTheme">
-        <item name="colorAccent">@color/light_settings_accent_color</item>
-    </style>
-
-    <style name="DarkSettingsTheme" parent="DarkTheme">
-        <item name="colorAccent">@color/dark_settings_accent_color</item>
-    </style>
-
-    <style name="BlackSettingsTheme" parent="BlackTheme">
-        <item name="colorAccent">@color/black_settings_accent_color</item>
-    </style>
-
-    <!-- Router Activity -->
-    <style name="Base.RouterActivityThemeLight" parent="LightTheme">
-        <item name="android:windowNoTitle">true</item>
-        <item name="android:windowBackground">@android:color/transparent</item>
-        <item name="android:colorBackgroundCacheHint">@null</item>
-        <item name="android:windowIsTranslucent">true</item>
-        <item name="android:windowAnimationStyle">@null</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@color/wind_tunnel_deep</item>
     </style>
 
-    <style name="RouterActivityThemeLight" parent="Base.RouterActivityThemeLight" />
-
-    <style name="Base.RouterActivityThemeDark" parent="DarkTheme">
-        <item name="android:windowNoTitle">true</item>
-        <item name="android:windowBackground">@android:color/transparent</item>
-        <item name="android:colorBackgroundCacheHint">@null</item>
-        <item name="android:windowIsTranslucent">true</item>
-        <item name="android:windowAnimationStyle">@null</item>
-        <item name="android:statusBarColor">@android:color/transparent</item>
-    </style>
-
-    <style name="RouterActivityThemeDark" parent="Base.RouterActivityThemeDark" />
-
-    <!-- Wind tunnel: the downloads page and the local player. Always dark, whatever theme is set
-         for the rest of the app. The colours match WindTunnelTheme.kt. -->
+    <!-- Wind tunnel: light rounded type on petrol. The colours match Palette.kt; what is not drawn
+         with Compose gets its look from here. -->
     <style name="WindTunnelTheme" parent="Theme.AppCompat.NoActionBar">
         <item name="colorPrimary">@color/wind_tunnel_deep</item>
         <item name="colorPrimaryDark">@color/wind_tunnel_deep</item>
         <item name="colorAccent">@color/wind_tunnel_coral</item>
+        <item name="colorControlNormal">@color/wind_tunnel_milk</item>
+        <item name="colorControlActivated">@color/wind_tunnel_coral</item>
+        <item name="colorControlHighlight">@color/wind_tunnel_touch</item>
+        <item name="colorButtonNormal">@color/wind_tunnel_control</item>
         <item name="android:windowBackground">@color/wind_tunnel_deep</item>
+        <item name="android:colorBackground">@color/wind_tunnel_deep</item>
+        <item name="page_edge_color">@color/wind_tunnel_night</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:textColorPrimary">@color/wind_tunnel_milk</item>
+        <item name="android:textColorSecondary">@color/wind_tunnel_milk_soft</item>
+        <item name="android:textColorHint">@color/wind_tunnel_milk_faint</item>
+        <item name="android:textColorLink">@color/wind_tunnel_mint</item>
+        <item name="android:fontFamily">@font/mplus_rounded</item>
+        <item name="fontFamily">@font/mplus_rounded</item>
+
         <item name="alertDialogTheme">@style/WindTunnelDialogTheme</item>
+        <item name="android:alertDialogTheme">@style/WindTunnelDialogTheme</item>
+        <item name="popupMenuStyle">@style/WindTunnelPopupMenu</item>
+        <item name="android:popupMenuStyle">@style/WindTunnelPopupMenu</item>
+        <item name="snackbarStyle">@style/WindTunnelSnackbar</item>
+        <item name="snackbarButtonStyle">@style/WindTunnelSnackbarButton</item>
+        <item name="snackbarTextViewStyle">@style/WindTunnelSnackbarText</item>
+    </style>
+
+    <style name="WindTunnelTheme.Black">
+        <item name="colorPrimary">@color/black</item>
+        <item name="colorPrimaryDark">@color/black</item>
+        <item name="android:windowBackground">@color/black</item>
+        <item name="android:colorBackground">@color/black</item>
+        <item name="page_edge_color">@color/black</item>
+    </style>
+
+    <style name="WindTunnelTheme.Day" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="colorPrimary">@color/wind_tunnel_day_deep</item>
+        <item name="colorPrimaryDark">@color/wind_tunnel_day_deep</item>
+        <item name="colorAccent">@color/wind_tunnel_day_coral</item>
+        <item name="colorControlNormal">@color/wind_tunnel_day_ink</item>
+        <item name="colorControlActivated">@color/wind_tunnel_day_coral</item>
+        <item name="android:windowBackground">@color/wind_tunnel_day_deep</item>
+        <item name="android:colorBackground">@color/wind_tunnel_day_deep</item>
+        <item name="page_edge_color">@color/wind_tunnel_day_night</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:textColorPrimary">@color/wind_tunnel_day_ink</item>
+        <item name="android:textColorSecondary">@color/wind_tunnel_day_ink</item>
+        <item name="android:textColorLink">@color/wind_tunnel_day_mint</item>
+        <item name="android:fontFamily">@font/mplus_rounded</item>
+        <item name="fontFamily">@font/mplus_rounded</item>
+
+        <!-- this menu only ever lies on a video -->
+        <item name="popupMenuStyle">@style/WindTunnelPopupMenu</item>
+        <item name="android:popupMenuStyle">@style/WindTunnelPopupMenu</item>
+        <item name="snackbarStyle">@style/WindTunnelSnackbar.Day</item>
+        <item name="snackbarButtonStyle">@style/WindTunnelSnackbarButton.Day</item>
+        <item name="snackbarTextViewStyle">@style/WindTunnelSnackbarText.Day</item>
+    </style>
+
+    <style name="WindTunnelPopupMenu" parent="Widget.AppCompat.PopupMenu.Overflow">
+        <item name="android:popupBackground">@drawable/wind_tunnel_menu</item>
+        <item name="android:popupElevation">12dp</item>
+    </style>
+
+    <!-- Messages from below: dark letters on milk, like the "undo" bar of the downloads page -->
+    <style name="WindTunnelSnackbar" parent="Widget.MaterialComponents.Snackbar">
+        <item name="android:background">@drawable/wind_tunnel_snackbar</item>
+        <item name="backgroundTint">@null</item>
+        <item name="android:layout_margin">14dp</item>
+        <item name="elevation">0dp</item>
+        <item name="actionTextColorAlpha">1</item>
+    </style>
+
+    <style name="WindTunnelSnackbar.Day">
+        <item name="android:background">@drawable/wind_tunnel_snackbar_day</item>
+    </style>
+
+    <style name="WindTunnelSnackbarText" parent="Widget.MaterialComponents.Snackbar.TextView">
+        <item name="android:textColor">@color/wind_tunnel_ink</item>
+        <item name="android:alpha">1</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:fontFamily">@font/mplus_rounded_medium</item>
+        <item name="fontFamily">@font/mplus_rounded_medium</item>
+        <item name="android:maxLines">4</item>
+    </style>
+
+    <style name="WindTunnelSnackbarText.Day">
+        <item name="android:textColor">@color/wind_tunnel_day_deep</item>
+    </style>
+
+    <style name="WindTunnelSnackbarButton" parent="Widget.AppCompat.Button.Borderless">
+        <item name="android:textColor">@color/wind_tunnel_coral_on_milk</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:fontFamily">@font/mplus_rounded_bold</item>
+        <item name="fontFamily">@font/mplus_rounded_bold</item>
+        <item name="android:letterSpacing">0</item>
+    </style>
+
+    <style name="WindTunnelSnackbarButton.Day">
+        <item name="android:textColor">@color/wind_tunnel_day_coral_on_ink</item>
     </style>
 
     <!-- A sheet over whatever is on the screen; it draws its own shade and slides in by itself -->
-    <style name="WindTunnelSheetTheme" parent="Theme.AppCompat.NoActionBar">
+    <style name="WindTunnelSheetTheme" parent="WindTunnelTheme">
         <item name="colorAccent">@color/wind_tunnel_coral</item>
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowIsTranslucent">true</item>
@@ -174,6 +124,14 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowAnimationStyle">@style/WindTunnelSheetAnimation</item>
+    </style>
+
+    <!-- Shared links: nothing but the sheets that ask what to do with them -->
+    <style name="WindTunnelRouterTheme" parent="WindTunnelTheme">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:colorBackgroundCacheHint">@null</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowAnimationStyle">@null</item>
     </style>
 
     <style name="WindTunnelSheetAnimation">
@@ -184,10 +142,36 @@
     <style name="WindTunnelDialogTheme" parent="Theme.AppCompat.Dialog.Alert">
         <item name="colorPrimary">@color/wind_tunnel_coral</item>
         <item name="colorAccent">@color/wind_tunnel_coral</item>
+        <item name="colorControlNormal">@color/wind_tunnel_milk</item>
+        <item name="colorControlActivated">@color/wind_tunnel_coral</item>
+        <item name="colorControlHighlight">@color/wind_tunnel_touch</item>
         <item name="android:windowBackground">@drawable/wind_tunnel_dialog</item>
         <item name="android:textColorPrimary">@color/wind_tunnel_milk</item>
+        <item name="android:textColorSecondary">@color/wind_tunnel_milk_soft</item>
+        <item name="android:textColorHint">@color/wind_tunnel_milk_faint</item>
         <item name="android:textColorAlertDialogListItem">@color/wind_tunnel_milk</item>
         <item name="textColorAlertDialogListItem">@color/wind_tunnel_milk</item>
+        <item name="android:fontFamily">@font/mplus_rounded</item>
+        <item name="fontFamily">@font/mplus_rounded</item>
+        <item name="android:windowTitleStyle">@style/WindTunnelDialogTitle</item>
+        <item name="buttonBarButtonStyle">@style/WindTunnelDialogButton</item>
+    </style>
+
+    <style name="WindTunnelDialogTitle" parent="RtlOverlay.DialogWindowTitle.AppCompat">
+        <item name="android:textSize">20sp</item>
+        <item name="android:maxLines">3</item>
+        <item name="android:textColor">@color/wind_tunnel_milk</item>
+        <item name="android:fontFamily">@font/mplus_rounded_regular</item>
+        <item name="fontFamily">@font/mplus_rounded_regular</item>
+    </style>
+
+    <style name="WindTunnelDialogButton" parent="Widget.AppCompat.Button.ButtonBar.AlertDialog">
+        <item name="android:textColor">@color/wind_tunnel_coral</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:letterSpacing">0</item>
+        <item name="android:fontFamily">@font/mplus_rounded_bold</item>
+        <item name="fontFamily">@font/mplus_rounded_bold</item>
     </style>
 
 </resources>

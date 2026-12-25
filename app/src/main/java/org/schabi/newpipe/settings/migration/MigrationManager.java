@@ -3,11 +3,11 @@ package org.schabi.newpipe.settings.migration;
 import android.content.Context;
 
 import androidx.annotation.NonNull;
-import androidx.appcompat.app.AlertDialog;
 import androidx.core.util.Consumer;
 
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.error.ErrorUtil;
+import org.schabi.newpipe.windtunnel.TunnelDialogs;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -81,23 +81,18 @@ public final class MigrationManager {
     }
 
     /**
-     * Creates a dialog to inform the user about the migration.
+     * Informs the user about the migration.
+     *
      * @param uiContext Context that can be used to show dialogs/snackbars/toasts
      * @param title the title of the dialog
      * @param message the message of the dialog
-     * @return the dialog that can be shown to the user with a custom dismiss listener
      */
-    static AlertDialog createMigrationInfoDialog(@NonNull final Context uiContext,
-                                                 @NonNull final String title,
-                                                 @NonNull final String message) {
-        return new AlertDialog.Builder(uiContext)
-                .setTitle(title)
-                .setMessage(message)
-                .setPositiveButton(R.string.ok, null)
-                .setOnDismissListener(dialog ->
-                        MigrationManager.onMigrationInfoDismissed(uiContext))
-                .setCancelable(false) // prevents the dialog from being dismissed accidentally
-                .create();
+    static void showMigrationInfoDialog(@NonNull final Context uiContext,
+                                        @NonNull final String title,
+                                        @NonNull final String message) {
+        final Runnable next = () -> MigrationManager.onMigrationInfoDismissed(uiContext);
+        TunnelDialogs.ask(uiContext, title, message, uiContext.getString(R.string.ok), next,
+                List.of(), next);
     }
 
 }

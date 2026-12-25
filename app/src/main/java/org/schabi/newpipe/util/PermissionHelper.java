@@ -12,13 +12,13 @@ import android.provider.Settings;
 import android.text.Html;
 import android.widget.Toast;
 
-import androidx.appcompat.app.AlertDialog;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 
 import org.schabi.newpipe.App;
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.settings.NewPipeSettings;
+import org.schabi.newpipe.windtunnel.TunnelDialogs;
 
 public final class PermissionHelper {
     public static final int POST_NOTIFICATIONS_REQUEST_CODE = 779;
@@ -141,10 +141,9 @@ public final class PermissionHelper {
                                 appNameItalic,
                                 permissionNameItalic
                         );
-                new AlertDialog.Builder(context)
-                        .setTitle(title)
-                        .setMessage(Html.fromHtml(message, Html.FROM_HTML_MODE_COMPACT))
-                        .setPositiveButton("OK", (dialog, which) -> {
+                TunnelDialogs.ask(context, title,
+                        Html.fromHtml(message, Html.FROM_HTML_MODE_COMPACT),
+                        context.getString(R.string.ok), () -> {
                             // we don’t need the package name here, since it won’t do anything on >R
                             final Intent intent =
                                     new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION);
@@ -152,9 +151,7 @@ public final class PermissionHelper {
                                 context.startActivity(intent);
                             } catch (final ActivityNotFoundException ignored) {
                             }
-                        })
-                        .setCancelable(true)
-                        .show();
+                        });
                 return false;
             }
 

@@ -1,11 +1,8 @@
 package org.schabi.newpipe.download
 
-import kotlin.math.hypot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.schabi.newpipe.windtunnel.Obstacle
 
 class DownloadsPageTest {
 
@@ -19,76 +16,6 @@ class DownloadsPageTest {
         sizeBytes = 0, videoId = null, progressKey = key, positionMs = positionMs, durationMs = durationMs,
         watchedAt = watchedAt, mission = null, imported = null
     )
-
-    private fun page(count: Int, width: Float = 360f) = PageLayout.arrange(
-        episodes = (0 until count).map { episode("$it") },
-        width = width,
-        minHeight = 780f,
-        headerHeight = 112f,
-        footerHeight = 92f,
-        title = Obstacle(92f, 80f, 88f, 40f, 24f, 60f),
-        tools = Obstacle(width - 46f, 64f, 39f, 20f, 20f, width - 38f)
-    ) { _, room, big -> TextBox(room * 0.9f, if (big) 96f else 72f) }
-
-    @Test
-    fun `rows follow each other without gaps and hold their picture and text`() {
-        for (width in listOf(320f, 360f, 411f, 800f)) {
-            val page = page(30, width)
-            var y = page.headerHeight
-            for (spot in page.spots) {
-                assertEquals(y, spot.top, 0.01f)
-                y += spot.height
-                val picture = spot.circleY - spot.radius..spot.circleY + spot.radius
-                assertTrue("picture stays near its row", picture.start >= spot.top - 20 && picture.endInclusive <= spot.top + spot.height + 20)
-                val text = spot.circleY - spot.text.height / 2..spot.circleY + spot.text.height / 2
-                assertTrue("text stays in its row", text.start >= spot.top && text.endInclusive <= spot.top + spot.height)
-                assertTrue(spot.circleX - spot.radius >= 0 && spot.circleX + spot.radius <= width)
-                assertTrue(spot.textX >= 0 && spot.textX + spot.textRoom <= width)
-                assertTrue("text has room at $width", spot.textRoom >= 90f)
-            }
-            assertTrue(page.height >= y)
-        }
-    }
-
-    @Test
-    fun `nothing overlaps`() {
-        for (width in listOf(320f, 360f, 411f, 800f)) {
-            page(30, width).spots.zipWithNext { above, below ->
-                val between = hypot(above.circleX - below.circleX, above.circleY - below.circleY)
-                assertTrue("pictures touch at $width", between > above.radius + below.radius + 10)
-                assertTrue("text runs into the picture below", below.circleY - below.radius > above.circleY + above.text.height / 2)
-                assertTrue("picture runs into the text below", below.circleY - below.text.height / 2 > above.circleY + above.radius)
-            }
-        }
-    }
-
-    @Test
-    fun `there is always a channel between picture and text`() {
-        for (spot in page(12).spots) {
-            val gap = if (spot.textOnRight) {
-                spot.textX - (spot.circleX + spot.radius)
-            } else {
-                spot.circleX - spot.radius - (spot.textX + spot.text.width)
-            }
-            assertTrue("gap $gap", gap >= 17f)
-        }
-    }
-
-    @Test
-    fun `no streamline crosses a picture anywhere on the page`() {
-        val page = page(12)
-        val lines = page.solve().lines
-        for (spot in page.spots) {
-            for (line in lines.xs.indices) {
-                var y = spot.top
-                while (y < spot.top + spot.height) {
-                    val distance = hypot(lines.at(line, y) - spot.circleX, y - spot.circleY)
-                    assertTrue("line $line is ${spot.radius - distance} dp inside picture ${spot.episode.key}", distance >= spot.radius - 1f)
-                    y += 2f
-                }
-            }
-        }
-    }
 
     @Test
     fun `the episode being watched comes first`() {

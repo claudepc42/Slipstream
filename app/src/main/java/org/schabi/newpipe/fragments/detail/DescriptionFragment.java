@@ -3,10 +3,6 @@ package org.schabi.newpipe.fragments.detail;
 import static org.schabi.newpipe.extractor.stream.StreamExtractor.NO_AGE_LIMIT;
 import static org.schabi.newpipe.util.Localization.getAppLocale;
 
-import android.view.LayoutInflater;
-import android.view.View;
-import android.widget.LinearLayout;
-
 import androidx.annotation.NonNull;
 import androidx.annotation.StringRes;
 
@@ -64,51 +60,47 @@ public class DescriptionFragment extends BaseDescriptionFragment {
     }
 
     @Override
-    protected void setupMetadata(final LayoutInflater inflater,
-                                 final LinearLayout layout) {
-        if (streamInfo != null && streamInfo.getUploadDate() != null) {
-            binding.detailUploadDateView.setText(Localization
-                    .localizeUploadDate(activity, streamInfo.getUploadDate().offsetDateTime()));
-        } else {
-            binding.detailUploadDateView.setVisibility(View.GONE);
-        }
+    protected void setupMetadata() {
+        page.setDate(streamInfo == null || streamInfo.getUploadDate() == null ? ""
+                : Localization.localizeUploadDate(activity,
+                streamInfo.getUploadDate().offsetDateTime()));
 
         if (streamInfo == null) {
             return;
         }
 
-        addMetadataItem(inflater, layout, false, R.string.metadata_category,
+        addMetadataItem(false, R.string.metadata_category,
                 streamInfo.getCategory());
 
-        addMetadataItem(inflater, layout, false, R.string.metadata_licence,
+        addMetadataItem(false, R.string.metadata_licence,
                 streamInfo.getLicence());
 
-        addPrivacyMetadataItem(inflater, layout);
+        addPrivacyMetadataItem();
 
         if (streamInfo.getAgeLimit() != NO_AGE_LIMIT) {
-            addMetadataItem(inflater, layout, false, R.string.metadata_age_limit,
+            addMetadataItem(false, R.string.metadata_age_limit,
                     String.valueOf(streamInfo.getAgeLimit()));
         }
 
         if (streamInfo.getLanguageInfo() != null) {
-            addMetadataItem(inflater, layout, false, R.string.metadata_language,
+            addMetadataItem(false, R.string.metadata_language,
                     streamInfo.getLanguageInfo().getDisplayLanguage(getAppLocale()));
         }
 
-        addMetadataItem(inflater, layout, true, R.string.metadata_support,
+        addMetadataItem(true, R.string.metadata_support,
                 streamInfo.getSupportInfo());
-        addMetadataItem(inflater, layout, true, R.string.metadata_host,
+        addMetadataItem(true, R.string.metadata_host,
                 streamInfo.getHost());
 
-        addImagesMetadataItem(inflater, layout, R.string.metadata_thumbnails,
+        addImagesMetadataItem(R.string.metadata_thumbnails,
                 streamInfo.getThumbnails());
-        addImagesMetadataItem(inflater, layout, R.string.metadata_uploader_avatars,
+        addImagesMetadataItem(R.string.metadata_uploader_avatars,
                 streamInfo.getUploaderAvatars());
-        addImagesMetadataItem(inflater, layout, R.string.metadata_subchannel_avatars,
+        addImagesMetadataItem(R.string.metadata_subchannel_avatars,
                 streamInfo.getSubChannelAvatars());
     }
 
-    private void addPrivacyMetadataItem(final LayoutInflater inflater, final LinearLayout layout) {
+    private void addPrivacyMetadataItem() {
         if (streamInfo.getPrivacy() != null) {
             @StringRes final int contentRes;
             switch (streamInfo.getPrivacy()) {
@@ -131,7 +123,7 @@ public class DescriptionFragment extends BaseDescriptionFragment {
             }
 
             if (contentRes != 0) {
-                addMetadataItem(inflater, layout, false, R.string.metadata_privacy,
+                addMetadataItem(false, R.string.metadata_privacy,
                         getString(contentRes));
             }
         }

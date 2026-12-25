@@ -11,8 +11,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.SharedPreferences.OnSharedPreferenceChangeListener;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkInfo;
@@ -113,9 +111,6 @@ public class DownloadManagerService extends Service {
     private final SparseArrayCompat<DownloadMission> mFailedDownloads =
             new SparseArrayCompat<>(5);
 
-    private Bitmap icLauncher;
-    private Bitmap icDownloadDone;
-    private Bitmap icDownloadFailed;
 
     private PendingIntent mOpenDownloadList;
 
@@ -150,12 +145,10 @@ public class DownloadManagerService extends Service {
                 openDownloadListIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT, false);
 
-        icLauncher = BitmapFactory.decodeResource(this.getResources(), R.mipmap.ic_launcher);
-
         Builder builder = new Builder(this, getString(R.string.notification_channel_id))
                 .setContentIntent(mOpenDownloadList)
                 .setSmallIcon(android.R.drawable.stat_sys_download)
-                .setLargeIcon(icLauncher)
+                .setColor(ContextCompat.getColor(this, R.color.wind_tunnel_deep))
                 .setContentTitle(getString(R.string.msg_running))
                 .setContentText(getString(R.string.msg_running_detail));
 
@@ -240,9 +233,6 @@ public class DownloadManagerService extends Service {
 
         mPrefs.unregisterOnSharedPreferenceChangeListener(mPrefChangeListener);
 
-        if (icDownloadDone != null) icDownloadDone.recycle();
-        if (icDownloadFailed != null) icDownloadFailed.recycle();
-        if (icLauncher != null) icLauncher.recycle();
 
         mHandler = null;
         mManager.pauseAllMissions(true);
@@ -430,10 +420,9 @@ public class DownloadManagerService extends Service {
         if (downloadDoneNotification == null) {
             downloadDoneList = new StringBuilder(name.length());
 
-            icDownloadDone = BitmapFactory.decodeResource(this.getResources(), android.R.drawable.stat_sys_download_done);
             downloadDoneNotification = new Builder(this, getString(R.string.notification_channel_id))
                     .setAutoCancel(true)
-                    .setLargeIcon(icDownloadDone)
+                    .setColor(ContextCompat.getColor(this, R.color.wind_tunnel_deep))
                     .setSmallIcon(android.R.drawable.stat_sys_download_done)
                     .setDeleteIntent(makePendingIntent(ACTION_RESET_DOWNLOAD_FINISHED))
                     .setContentIntent(makePendingIntent(ACTION_OPEN_DOWNLOADS_FINISHED));
@@ -468,10 +457,9 @@ public class DownloadManagerService extends Service {
         mFailedDownloads.put(id, mission);
 
         if (downloadFailedNotification == null) {
-            icDownloadFailed = BitmapFactory.decodeResource(this.getResources(), android.R.drawable.stat_sys_warning);
             downloadFailedNotification = new Builder(this, getString(R.string.notification_channel_id))
                     .setAutoCancel(true)
-                    .setLargeIcon(icDownloadFailed)
+                    .setColor(ContextCompat.getColor(this, R.color.wind_tunnel_deep))
                     .setSmallIcon(android.R.drawable.stat_sys_warning)
                     .setContentIntent(mOpenDownloadList);
         }

@@ -21,7 +21,6 @@ import org.schabi.newpipe.extractor.ListInfo;
 import org.schabi.newpipe.extractor.Page;
 import org.schabi.newpipe.extractor.exceptions.ContentNotSupportedException;
 import org.schabi.newpipe.util.Constants;
-import org.schabi.newpipe.views.NewPipeRecyclerView;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -71,7 +70,7 @@ public abstract class BaseListInfoFragment<I extends InfoItem, L extends ListInf
         super.onResume();
         // Check if it was loading when the fragment was stopped/paused,
         if (wasLoading.getAndSet(false)) {
-            if (hasMoreItems() && !infoListAdapter.getItemsList().isEmpty()) {
+            if (hasMoreItems() && !infoItems.getItemsList().isEmpty()) {
                 loadMoreItems();
             } else {
                 doInitialLoadLogic();
@@ -137,7 +136,7 @@ public abstract class BaseListInfoFragment<I extends InfoItem, L extends ListInf
         super.startLoading(forceLoad);
 
         showListFooter(false);
-        infoListAdapter.clearStreamItemList();
+        infoItems.clearStreamItemList();
 
         currentInfo = null;
         if (currentWorker != null) {
@@ -173,12 +172,9 @@ public abstract class BaseListInfoFragment<I extends InfoItem, L extends ListInf
             currentWorker.dispose();
         }
 
-        forbidDownwardFocusScroll();
-
         currentWorker = loadMoreItemsLogic()
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
-                .doFinally(this::allowDownwardFocusScroll)
                 .subscribe(infoItemsPage -> {
                     isLoading.set(false);
                     handleNextItems(infoItemsPage);
@@ -187,24 +183,12 @@ public abstract class BaseListInfoFragment<I extends InfoItem, L extends ListInf
                                 errorUserAction, "Loading more items: " + url, serviceId, url)));
     }
 
-    private void forbidDownwardFocusScroll() {
-        if (itemsList instanceof NewPipeRecyclerView) {
-            ((NewPipeRecyclerView) itemsList).setFocusScrollAllowed(false);
-        }
-    }
-
-    private void allowDownwardFocusScroll() {
-        if (itemsList instanceof NewPipeRecyclerView) {
-            ((NewPipeRecyclerView) itemsList).setFocusScrollAllowed(true);
-        }
-    }
-
     @Override
     public void handleNextItems(final ListExtractor.InfoItemsPage<I> result) {
         super.handleNextItems(result);
 
         currentNextPage = result.getNextPage();
-        infoListAdapter.addInfoItemList(result.getItems());
+        infoItems.addInfoItemList(result.getItems());
 
         showListFooter(hasMoreItems());
 
@@ -230,14 +214,14 @@ public abstract class BaseListInfoFragment<I extends InfoItem, L extends ListInf
         name = result.getName();
         setTitle(name);
 
-        if (infoListAdapter.getItemsList().isEmpty()) {
+        if (infoItems.getItemsList().isEmpty()) {
             if (!result.getRelatedItems().isEmpty()) {
-                infoListAdapter.addInfoItemList(result.getRelatedItems());
+                infoItems.addInfoItemList(result.getRelatedItems());
                 showListFooter(hasMoreItems());
             } else if (hasMoreItems()) {
                 loadMoreItems();
             } else {
-                infoListAdapter.clearStreamItemList();
+                infoItems.clearStreamItemList();
                 showEmptyState();
             }
         }
@@ -259,12 +243,10 @@ public abstract class BaseListInfoFragment<I extends InfoItem, L extends ListInf
     public void showEmptyState() {
         // show "no streams" for SoundCloud; otherwise "no videos"
         // showing "no live streams" is handled in KioskFragment
-        if (emptyStateView != null) {
-            if (currentInfo.getService() == SoundCloud) {
-                setEmptyStateMessage(R.string.no_streams);
-            } else {
-                setEmptyStateMessage(R.string.no_videos);
-            }
+        if (currentInfo != null && currentInfo.getService() == SoundCloud) {
+            setEmptyStateMessage(R.string.no_streams);
+        } else {
+            setEmptyStateMessage(R.string.no_videos);
         }
         super.showEmptyState();
     }
@@ -280,7 +262,7 @@ public abstract class BaseListInfoFragment<I extends InfoItem, L extends ListInf
     }
 
     private void dynamicallyShowErrorPanelOrSnackbar(final ErrorInfo errorInfo) {
-        if (infoListAdapter.getItemCount() == 0) {
+        if (infoItems.getItemsList().isEmpty()) {
             // show error panel only if no items already visible
             showError(errorInfo);
         } else {

@@ -5,7 +5,6 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
-import android.graphics.Color
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -17,9 +16,7 @@ import android.view.KeyEvent
 import android.view.OrientationEventListener
 import android.view.WindowManager
 import android.widget.Toast
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.LaunchedEffect
@@ -41,6 +38,8 @@ import org.schabi.newpipe.cast.AirPlayReceiver
 import org.schabi.newpipe.cast.AirPlaySender
 import org.schabi.newpipe.cast.LocalFileHttpServer
 import org.schabi.newpipe.download.formatClock
+import org.schabi.newpipe.windtunnel.SystemBars
+import org.schabi.newpipe.windtunnel.WindTunnelOnVideo
 import org.schabi.newpipe.windtunnel.WindTunnelTheme
 
 /** Plays a downloaded or imported file. */
@@ -90,8 +89,7 @@ class LocalPlayerActivity :
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        val bars = SystemBarStyle.dark(Color.TRANSPARENT)
-        enableEdgeToEdge(bars, bars)
+        SystemBars.clear(this, true)
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
@@ -118,7 +116,7 @@ class LocalPlayerActivity :
             val sideways = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
             val full = sideways || fullWhileUpright
             LaunchedEffect(full, popped) { showSystemBars(!full) }
-            WindTunnelTheme { LocalPlayerScreen(player, view, label, receivers, full, popped, this) }
+            WindTunnelTheme(WindTunnelOnVideo) { LocalPlayerScreen(player, view, label, receivers, full, popped, this) }
         }
     }
 

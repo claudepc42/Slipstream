@@ -4,14 +4,10 @@ import static org.schabi.newpipe.MainActivity.DEBUG;
 
 import android.app.Activity;
 import android.content.Context;
-import android.content.DialogInterface;
 import android.os.Build;
 import android.util.Log;
-import android.view.View;
-import android.widget.TextView;
 
 import androidx.annotation.NonNull;
-import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.Fragment;
 import androidx.preference.PreferenceManager;
 
@@ -26,10 +22,15 @@ import org.schabi.newpipe.extractor.stream.StreamType;
 import org.schabi.newpipe.player.helper.PlayerHolder;
 import org.schabi.newpipe.util.StreamTypeUtil;
 import org.schabi.newpipe.util.external_communication.KoreUtils;
+import org.schabi.newpipe.windtunnel.Choice;
+import org.schabi.newpipe.windtunnel.TunnelDialogs;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
+
+import kotlin.Unit;
 
 /**
  * Dialog for a {@link StreamInfoItem}.
@@ -38,52 +39,29 @@ import java.util.stream.Stream;
  */
 public final class InfoItemDialog {
     private static final String TAG = Build.class.getSimpleName();
-    /**
-     * Ideally, {@link InfoItemDialog} would extend {@link AlertDialog}.
-     * However, extending {@link AlertDialog} requires many additional lines
-     * and brings more complexity to this class, especially the constructor.
-     * To circumvent this, an {@link AlertDialog.Builder} is used in the constructor.
-     * Its result is stored in this class variable to allow access via the {@link #show()} method.
-     */
-    private final AlertDialog dialog;
+    private final Activity activity;
+    private final StreamInfoItem info;
+    private final List<Choice> choices;
 
     private InfoItemDialog(@NonNull final Activity activity,
                            @NonNull final Fragment fragment,
                            @NonNull final StreamInfoItem info,
                            @NonNull final List<StreamDialogEntry> entries) {
 
-        // Create the dialog's title
-        final View bannerView = View.inflate(activity, R.layout.dialog_title, null);
-        bannerView.setSelected(true);
-
-        final TextView titleView = bannerView.findViewById(R.id.itemTitleView);
-        titleView.setText(info.getName());
-
-        final TextView detailsView = bannerView.findViewById(R.id.itemAdditionalDetails);
-        if (info.getUploaderName() != null) {
-            detailsView.setText(info.getUploaderName());
-            detailsView.setVisibility(View.VISIBLE);
-        } else {
-            detailsView.setVisibility(View.GONE);
-        }
-
-        // Get the entry's descriptions which are displayed in the dialog
-        final String[] items = entries.stream()
-                .map(entry -> entry.getString(activity)).toArray(String[]::new);
-
+        this.activity = activity;
+        this.info = info;
         // Call an entry's action / onClick method when the entry is selected.
-        final DialogInterface.OnClickListener action = (d, index) ->
-            entries.get(index).action.onClick(fragment, info);
-
-        dialog = new AlertDialog.Builder(activity)
-                .setCustomTitle(bannerView)
-                .setItems(items, action)
-                .create();
-
+        choices = entries.stream()
+                .map(entry -> new Choice(entry.getString(activity),
+                        StreamDialogIcons.of(entry.resource), false, () -> {
+                            entry.action.onClick(fragment, info);
+                            return Unit.INSTANCE;
+                        }))
+                .collect(Collectors.toList());
     }
 
     public void show() {
-        dialog.show();
+        TunnelDialogs.choose(activity, info.getName(), info.getUploaderName(), choices);
     }
 
     /**

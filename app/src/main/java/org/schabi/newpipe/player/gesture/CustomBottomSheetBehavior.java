@@ -27,9 +27,7 @@ public class CustomBottomSheetBehavior extends BottomSheetBehavior<FrameLayout> 
     Rect globalRect = new Rect();
     private boolean skippingInterception = false;
     private final List<Integer> skipInterceptionOfElements = List.of(
-            R.id.detail_content_root_layout, R.id.relatedItemsLayout,
-            R.id.itemsListPanel, R.id.view_pager, R.id.tab_layout, R.id.bottomControls,
-            R.id.playPauseButton, R.id.playPreviousButton, R.id.playNextButton);
+            R.id.detail_content_root_layout, R.id.relatedItemsLayout);
 
     @Override
     public boolean onInterceptTouchEvent(@NonNull final CoordinatorLayout parent,
@@ -64,13 +62,6 @@ public class CustomBottomSheetBehavior extends BottomSheetBehavior<FrameLayout> 
                     final boolean visible = view.getGlobalVisibleRect(globalRect);
                     if (visible
                             && globalRect.contains((int) event.getRawX(), (int) event.getRawY())) {
-                        // Makes bottom part of the player draggable in portrait when
-                        // playbackControlRoot is hidden
-                        if (element == R.id.bottomControls
-                                && child.findViewById(R.id.playbackControlRoot)
-                                .getVisibility() != View.VISIBLE) {
-                            return super.onInterceptTouchEvent(parent, child, event);
-                        }
                         skippingInterception = true;
                         return false;
                     }

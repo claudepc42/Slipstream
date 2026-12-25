@@ -229,39 +229,9 @@ public final class TextLinkifier {
                                           @Nullable final String relatedStreamUrl,
                                           @NonNull final CompositeDisposable disposables,
                                           @Nullable final Consumer<TextView> onCompletion) {
-        disposables.add(Single.fromCallable(() -> {
-                    final Context context = textView.getContext();
-
-                    // add custom click actions on web links
-                    final SpannableStringBuilder textBlockLinked =
-                            new SpannableStringBuilder(chars);
-                    final URLSpan[] urls = textBlockLinked.getSpans(0, chars.length(),
-                            URLSpan.class);
-
-                    for (final URLSpan span : urls) {
-                        final String url = span.getURL();
-                        final LongPressClickableSpan longPressClickableSpan =
-                                new UrlLongPressClickableSpan(context, url);
-
-                        textBlockLinked.setSpan(longPressClickableSpan,
-                                textBlockLinked.getSpanStart(span),
-                                textBlockLinked.getSpanEnd(span),
-                                textBlockLinked.getSpanFlags(span));
-                        textBlockLinked.removeSpan(span);
-                    }
-
-                    // add click actions on plain text timestamps only for description of contents,
-                    // unneeded for meta-info or other TextViews
-                    if (relatedInfoService != null) {
-                        if (relatedStreamUrl != null) {
-                            addClickListenersOnTimestamps(context, textBlockLinked,
-                                    relatedInfoService, relatedStreamUrl, disposables);
-                        }
-                        addClickListenersOnHashtags(context, textBlockLinked, relatedInfoService);
-                    }
-
-                    return textBlockLinked;
-                }).subscribeOn(Schedulers.computation())
+        disposables.add(Single.fromCallable(() -> changeLinks(textView.getContext(), chars,
+                        relatedInfoService, relatedStreamUrl, disposables))
+                .subscribeOn(Schedulers.computation())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(
                         textBlockLinked ->
@@ -271,6 +241,81 @@ public final class TextLinkifier {
                             // this should never happen, but if it does, just fallback to it
                             setTextViewCharSequence(textView, chars, onCompletion);
                         }));
+    }
+
+    /**
+     * Does what {@link #fromDescription} does, but returns the text instead of putting it into a
+     * view. May take a moment.
+     *
+     * @param context            the context to open links with
+     * @param description        the text to be linked
+     * @param relatedInfoService see {@link #fromDescription}
+     * @param relatedStreamUrl   see {@link #fromDescription}
+     * @param disposables        see {@link #fromDescription}
+     * @return the text with all its links
+     */
+    @NonNull
+    public static CharSequence linkify(@NonNull final Context context,
+                                       @NonNull final Description description,
+                                       @Nullable final StreamingService relatedInfoService,
+                                       @Nullable final String relatedStreamUrl,
+                                       @NonNull final CompositeDisposable disposables) {
+        final CharSequence text;
+        switch (description.type()) {
+            case Description.Type.HTML:
+                text = HtmlCompat.fromHtml(description.content(),
+                        HtmlCompat.FROM_HTML_MODE_LEGACY);
+                break;
+            case Description.Type.MARKDOWN:
+                text = Markwon.builder(context).usePlugin(LinkifyPlugin.create()).build()
+                        .toMarkdown(description.content());
+                break;
+            case Description.Type.PLAIN_TEXT:
+            default:
+                final SpannableStringBuilder plain =
+                        new SpannableStringBuilder(description.content());
+                Linkify.addLinks(plain, Linkify.WEB_URLS);
+                text = plain;
+                break;
+        }
+        return changeLinks(context, text, relatedInfoService, relatedStreamUrl, disposables);
+    }
+
+    @NonNull
+    private static CharSequence changeLinks(@NonNull final Context context,
+                                            @NonNull final CharSequence chars,
+                                            @Nullable final StreamingService relatedInfoService,
+                                            @Nullable final String relatedStreamUrl,
+                                            @NonNull final CompositeDisposable disposables) {
+        // add custom click actions on web links
+        final SpannableStringBuilder textBlockLinked =
+                new SpannableStringBuilder(chars);
+        final URLSpan[] urls = textBlockLinked.getSpans(0, chars.length(),
+                URLSpan.class);
+
+        for (final URLSpan span : urls) {
+            final String url = span.getURL();
+            final LongPressClickableSpan longPressClickableSpan =
+                    new UrlLongPressClickableSpan(context, url);
+
+            textBlockLinked.setSpan(longPressClickableSpan,
+                    textBlockLinked.getSpanStart(span),
+                    textBlockLinked.getSpanEnd(span),
+                    textBlockLinked.getSpanFlags(span));
+            textBlockLinked.removeSpan(span);
+        }
+
+        // add click actions on plain text timestamps only for description of contents,
+        // unneeded for meta-info or other TextViews
+        if (relatedInfoService != null) {
+            if (relatedStreamUrl != null) {
+                addClickListenersOnTimestamps(context, textBlockLinked,
+                        relatedInfoService, relatedStreamUrl, disposables);
+            }
+            addClickListenersOnHashtags(context, textBlockLinked, relatedInfoService);
+        }
+
+        return textBlockLinked;
     }
 
     /**

@@ -1,35 +1,21 @@
 package org.schabi.newpipe.fragments.list.playlist;
 
-import static org.schabi.newpipe.ktx.ViewUtils.animate;
-import static org.schabi.newpipe.ktx.ViewUtils.animateHideRecyclerViewAllowingScrolling;
 import static org.schabi.newpipe.util.ServiceHelper.getServiceById;
 
 import android.content.Context;
 import android.os.Bundle;
 import android.text.TextUtils;
-import android.util.Log;
-import android.view.LayoutInflater;
-import android.view.Menu;
-import android.view.MenuInflater;
-import android.view.MenuItem;
 import android.view.View;
-import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
-import androidx.appcompat.content.res.AppCompatResources;
-
-import com.google.android.material.shape.CornerFamily;
-import com.google.android.material.shape.ShapeAppearanceModel;
 
 import org.reactivestreams.Subscriber;
 import org.reactivestreams.Subscription;
+import org.schabi.newpipe.MainMenu;
 import org.schabi.newpipe.NewPipeDatabase;
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.database.playlist.model.PlaylistRemoteEntity;
 import org.schabi.newpipe.database.stream.model.StreamEntity;
-import org.schabi.newpipe.databinding.PlaylistControlBinding;
-import org.schabi.newpipe.databinding.PlaylistHeaderBinding;
 import org.schabi.newpipe.error.ErrorInfo;
 import org.schabi.newpipe.error.ErrorUtil;
 import org.schabi.newpipe.error.UserAction;
@@ -41,6 +27,10 @@ import org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper;
 import org.schabi.newpipe.extractor.stream.Description;
 import org.schabi.newpipe.extractor.stream.StreamInfoItem;
 import org.schabi.newpipe.fragments.list.BaseListInfoFragment;
+import org.schabi.newpipe.info_list.InfoEntries;
+import org.schabi.newpipe.info_list.InfoPages;
+import org.schabi.newpipe.info_list.PlaylistEvents;
+import org.schabi.newpipe.info_list.PlaylistPageState;
 import org.schabi.newpipe.info_list.dialog.InfoItemDialog;
 import org.schabi.newpipe.info_list.dialog.StreamDialogDefaultEntry;
 import org.schabi.newpipe.local.dialog.PlaylistDialog;
@@ -52,16 +42,17 @@ import org.schabi.newpipe.util.Localization;
 import org.schabi.newpipe.util.NavigationHelper;
 import org.schabi.newpipe.util.PlayButtonHelper;
 import org.schabi.newpipe.util.external_communication.ShareUtils;
-import org.schabi.newpipe.util.image.CoilHelper;
-import org.schabi.newpipe.util.text.TextEllipsizer;
+import org.schabi.newpipe.util.text.TextLinkifier;
+import org.schabi.newpipe.windtunnel.Choice;
+import org.schabi.newpipe.windtunnel.WindTunnelIcons;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
-import coil3.util.CoilUtils;
+import kotlin.Unit;
+
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.core.Single;
@@ -69,7 +60,7 @@ import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.disposables.Disposable;
 
 public class PlaylistFragment extends BaseListInfoFragment<StreamInfoItem, PlaylistInfo>
-        implements PlaylistControlViewHolder {
+        implements PlaylistControlViewHolder, PlaylistEvents {
 
     private CompositeDisposable disposables;
     private Subscription bookmarkReactor;
@@ -79,13 +70,10 @@ public class PlaylistFragment extends BaseListInfoFragment<StreamInfoItem, Playl
     private PlaylistRemoteEntity playlistEntity;
 
     /*//////////////////////////////////////////////////////////////////////////
-    // Views
+    // What the page shows
     //////////////////////////////////////////////////////////////////////////*/
 
-    private PlaylistHeaderBinding headerBinding;
-    private PlaylistControlBinding playlistControlBinding;
-
-    private MenuItem playlistBookmarkButton;
+    private final PlaylistPageState page = new PlaylistPageState();
 
     private long streamCount;
     private long playlistOverallDurationSeconds;
@@ -114,37 +102,19 @@ public class PlaylistFragment extends BaseListInfoFragment<StreamInfoItem, Playl
                 .getInstance(requireContext()));
     }
 
-    @Override
-    public View onCreateView(@NonNull final LayoutInflater inflater,
-                             @Nullable final ViewGroup container,
-                             @Nullable final Bundle savedInstanceState) {
-        return inflater.inflate(R.layout.fragment_playlist, container, false);
-    }
-
     /*//////////////////////////////////////////////////////////////////////////
     // Init
     //////////////////////////////////////////////////////////////////////////*/
 
+    @NonNull
     @Override
-    protected Supplier<View> getListHeaderSupplier() {
-        headerBinding = PlaylistHeaderBinding
-                .inflate(activity.getLayoutInflater(), itemsList, false);
-        playlistControlBinding = headerBinding.playlistControl;
-
-        return headerBinding::getRoot;
-    }
-
-    @Override
-    protected void initViews(final View rootView, final Bundle savedInstanceState) {
-        super.initViews(rootView, savedInstanceState);
-
-        // Is mini variant still relevant?
-        // Only the remote playlist screen uses it now
-        infoListAdapter.setUseMiniVariant(true);
+    protected View createPage() {
+        return InfoPages.playlist(this, page, infoItems, status, this,
+                PlayButtonHelper.playEvents(activity, this));
     }
 
     private PlayQueue getPlayQueueStartingAt(final StreamInfoItem infoItem) {
-        return getPlayQueue(Math.max(infoListAdapter.getItemsList().indexOf(infoItem), 0));
+        return getPlayQueue(Math.max(infoItems.getItemsList().indexOf(infoItem), 0));
     }
 
     @Override
@@ -167,24 +137,55 @@ public class PlaylistFragment extends BaseListInfoFragment<StreamInfoItem, Playl
     }
 
     @Override
-    public void onCreateOptionsMenu(@NonNull final Menu menu,
-                                    @NonNull final MenuInflater inflater) {
-        if (DEBUG) {
-            Log.d(TAG, "onCreateOptionsMenu() called with: "
-                    + "menu = [" + menu + "], inflater = [" + inflater + "]");
-        }
-        super.onCreateOptionsMenu(menu, inflater);
-        inflater.inflate(R.menu.menu_playlist, menu);
+    public void onBack() {
+        MainMenu.goBack(requireActivity());
+    }
 
-        playlistBookmarkButton = menu.findItem(R.id.menu_item_bookmark);
-        updateBookmarkButtons();
+    @Override
+    public boolean canGoBack() {
+        return !useAsFrontPage;
+    }
+
+    @NonNull
+    @Override
+    public List<Choice> menu() {
+        final List<Choice> choices = new ArrayList<>();
+        choices.add(new Choice(getString(R.string.share), WindTunnelIcons.INSTANCE.getShare(),
+                false, () -> {
+            ShareUtils.shareText(requireContext(), name, url,
+                    currentInfo == null ? List.of() : currentInfo.getThumbnails());
+            return Unit.INSTANCE;
+        }));
+        choices.add(new Choice(getString(R.string.open_in_browser),
+                WindTunnelIcons.INSTANCE.getExternal(), false, () -> {
+            ShareUtils.openUrlInBrowser(requireContext(), url);
+            return Unit.INSTANCE;
+        }));
+        if (currentInfo != null) {
+            choices.add(new Choice(getString(R.string.add_to_playlist),
+                    WindTunnelIcons.INSTANCE.getAdd(), false, () -> {
+                addAllToPlaylist();
+                return Unit.INSTANCE;
+            }));
+        }
+        choices.addAll(MainMenu.choices(requireActivity()));
+        return choices;
+    }
+
+    private void addAllToPlaylist() {
+        disposables.add(PlaylistDialog.createCorrespondingDialog(
+                getContext(),
+                getPlayQueue()
+                        .getStreams()
+                        .stream()
+                        .map(StreamEntity::new)
+                        .collect(Collectors.toList()),
+                dialog -> dialog.show(getFM(), TAG)
+        ));
     }
 
     @Override
     public void onDestroyView() {
-        headerBinding = null;
-        playlistControlBinding = null;
-
         super.onDestroyView();
         if (isBookmarkButtonReady != null) {
             isBookmarkButtonReady.set(false);
@@ -228,50 +229,9 @@ public class PlaylistFragment extends BaseListInfoFragment<StreamInfoItem, Playl
         return ExtractorHelper.getPlaylistInfo(serviceId, url, forceLoad);
     }
 
-    @Override
-    public boolean onOptionsItemSelected(final MenuItem item) {
-        final int itemId = item.getItemId();
-        if (itemId == R.id.action_settings) {
-            NavigationHelper.openSettings(requireContext());
-        } else if (itemId == R.id.menu_item_openInBrowser) {
-            ShareUtils.openUrlInBrowser(requireContext(), url);
-        } else if (itemId == R.id.menu_item_share) {
-            ShareUtils.shareText(requireContext(), name, url,
-                    currentInfo == null ? List.of() : currentInfo.getThumbnails());
-        } else if (itemId == R.id.menu_item_bookmark) {
-            onBookmarkClicked();
-        } else if (itemId == R.id.menu_item_append_playlist) {
-            if (currentInfo != null) {
-                disposables.add(PlaylistDialog.createCorrespondingDialog(
-                        getContext(),
-                        getPlayQueue()
-                                .getStreams()
-                                .stream()
-                                .map(StreamEntity::new)
-                                .collect(Collectors.toList()),
-                        dialog -> dialog.show(getFM(), TAG)
-                ));
-            }
-        } else {
-            return super.onOptionsItemSelected(item);
-        }
-        return true;
-    }
-
-
     /*//////////////////////////////////////////////////////////////////////////
     // Contract
     //////////////////////////////////////////////////////////////////////////*/
-
-    @Override
-    public void showLoading() {
-        super.showLoading();
-        animate(headerBinding.getRoot(), false, 200);
-        animateHideRecyclerViewAllowingScrolling(itemsList);
-
-        CoilUtils.dispose(headerBinding.uploaderAvatarView);
-        animate(headerBinding.uploaderLayout, false, 200);
-    }
 
     @Override
     public void handleNextItems(final ListExtractor.InfoItemsPage result) {
@@ -283,73 +243,25 @@ public class PlaylistFragment extends BaseListInfoFragment<StreamInfoItem, Playl
     public void handleResult(@NonNull final PlaylistInfo result) {
         super.handleResult(result);
 
-        animate(headerBinding.getRoot(), true, 100);
-        animate(headerBinding.uploaderLayout, true, 300);
-        headerBinding.uploaderLayout.setOnClickListener(null);
-        // If we have an uploader put them into the UI
-        if (!TextUtils.isEmpty(result.getUploaderName())) {
-            headerBinding.uploaderName.setText(result.getUploaderName());
-            if (!TextUtils.isEmpty(result.getUploaderUrl())) {
-                headerBinding.uploaderLayout.setOnClickListener(v -> {
-                    try {
-                        NavigationHelper.openChannelFragment(getFM(), result.getServiceId(),
-                                result.getUploaderUrl(), result.getUploaderName());
-                    } catch (final Exception e) {
-                        ErrorUtil.showUiErrorSnackbar(this, "Opening channel fragment", e);
-                    }
-                });
-            }
-        } else { // Otherwise say we have no uploader
-            headerBinding.uploaderName.setText(R.string.playlist_no_uploader);
-        }
-
-        playlistControlBinding.getRoot().setVisibility(View.VISIBLE);
-
-        if (result.getServiceId() == ServiceList.YouTube.getServiceId()
+        page.setTitle(result.getName());
+        page.setPicture(InfoEntries.INSTANCE.largePictures(result.getThumbnails()));
+        page.setUploader(TextUtils.isEmpty(result.getUploaderName())
+                ? getString(R.string.playlist_no_uploader) : result.getUploaderName());
+        page.setUploaderPicture(InfoEntries.INSTANCE.pictures(result.getUploaderAvatars()));
+        // an auto-generated playlist (e.g. Youtube mix) is more like a radio station
+        page.setMix(result.getServiceId() == ServiceList.YouTube.getServiceId()
                 && (YoutubeParsingHelper.isYoutubeMixId(result.getId())
-                || YoutubeParsingHelper.isYoutubeMusicMixId(result.getId()))) {
-            // this is an auto-generated playlist (e.g. Youtube mix), so a radio is shown
-            final ShapeAppearanceModel model = ShapeAppearanceModel.builder()
-                    .setAllCorners(CornerFamily.ROUNDED, 0f)
-                    .build(); // this turns the image back into a square
-            headerBinding.uploaderAvatarView.setShapeAppearanceModel(model);
-            headerBinding.uploaderAvatarView.setStrokeColor(AppCompatResources
-                    .getColorStateList(requireContext(), R.color.transparent_background_color));
-            headerBinding.uploaderAvatarView.setImageDrawable(
-                    AppCompatResources.getDrawable(requireContext(),
-                    R.drawable.ic_radio)
-            );
-        } else {
-            CoilHelper.INSTANCE.loadAvatar(headerBinding.uploaderAvatarView,
-                    result.getUploaderAvatars());
-        }
+                || YoutubeParsingHelper.isYoutubeMusicMixId(result.getId())));
 
         streamCount = result.getStreamCount();
+        playlistOverallDurationSeconds = 0;
         setStreamCountAndOverallDuration(result.getRelatedItems(), !result.hasNextPage());
 
         final Description description = result.getDescription() != null ? result.getDescription()
                 : Description.EMPTY_DESCRIPTION;
-        if (!Description.EMPTY_DESCRIPTION.equals(description)) {
-            final TextEllipsizer ellipsizer = new TextEllipsizer(
-                    headerBinding.playlistDescription, 5, getServiceById(result.getServiceId()));
-            ellipsizer.setStateChangeListener(isEllipsized ->
-                headerBinding.playlistDescriptionReadMore.setText(
-                        Boolean.TRUE.equals(isEllipsized) ? R.string.show_more : R.string.show_less
-                ));
-            ellipsizer.setOnContentChanged(canBeEllipsized -> {
-                headerBinding.playlistDescriptionReadMore.setVisibility(
-                        Boolean.TRUE.equals(canBeEllipsized) ? View.VISIBLE : View.GONE);
-                if (Boolean.TRUE.equals(canBeEllipsized)) {
-                    ellipsizer.ellipsize();
-                }
-            });
-            ellipsizer.setContent(description);
-            headerBinding.playlistDescriptionReadMore.setOnClickListener(v -> ellipsizer.toggle());
-            headerBinding.playlistDescription.setOnClickListener(v -> ellipsizer.toggle());
-        } else {
-            headerBinding.playlistDescription.setVisibility(View.GONE);
-            headerBinding.playlistDescriptionReadMore.setVisibility(View.GONE);
-        }
+        page.setDescription(Description.EMPTY_DESCRIPTION.equals(description) ? null
+                : TextLinkifier.linkify(requireContext(), description,
+                getServiceById(result.getServiceId()), null, disposables));
 
         if (!result.getErrors().isEmpty()) {
             showSnackBarError(new ErrorInfo(result.getErrors(), UserAction.REQUESTED_PLAYLIST,
@@ -361,8 +273,6 @@ public class PlaylistFragment extends BaseListInfoFragment<StreamInfoItem, Playl
                 .onBackpressureLatest()
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(getPlaylistBookmarkSubscriber());
-
-        PlayButtonHelper.initPlaylistControlClickListener(activity, playlistControlBinding, this);
     }
 
     public PlayQueue getPlayQueue() {
@@ -370,17 +280,17 @@ public class PlaylistFragment extends BaseListInfoFragment<StreamInfoItem, Playl
     }
 
     private PlayQueue getPlayQueue(final int index) {
-        final List<StreamInfoItem> infoItems = new ArrayList<>();
-        for (final InfoItem i : infoListAdapter.getItemsList()) {
+        final List<StreamInfoItem> streams = new ArrayList<>();
+        for (final InfoItem i : infoItems.getItemsList()) {
             if (i instanceof StreamInfoItem) {
-                infoItems.add((StreamInfoItem) i);
+                streams.add((StreamInfoItem) i);
             }
         }
         return new PlaylistPlayQueue(
                 currentInfo.getServiceId(),
                 currentInfo.getUrl(),
                 currentInfo.getNextPage(),
-                infoItems,
+                streams,
                 index
         );
     }
@@ -420,7 +330,7 @@ public class PlaylistFragment extends BaseListInfoFragment<StreamInfoItem, Playl
             public void onNext(final List<PlaylistRemoteEntity> playlist) {
                 playlistEntity = playlist.isEmpty() ? null : playlist.get(0);
 
-                updateBookmarkButtons();
+                page.setBookmarked(playlistEntity != null);
                 isBookmarkButtonReady.set(true);
 
                 if (bookmarkReactor != null) {
@@ -442,12 +352,24 @@ public class PlaylistFragment extends BaseListInfoFragment<StreamInfoItem, Playl
     @Override
     public void setTitle(final String title) {
         super.setTitle(title);
-        if (headerBinding != null) {
-            headerBinding.playlistTitleView.setText(title);
+        page.setTitle(title);
+    }
+
+    @Override
+    public void onUploader() {
+        if (currentInfo == null || TextUtils.isEmpty(currentInfo.getUploaderUrl())) {
+            return;
+        }
+        try {
+            NavigationHelper.openChannelFragment(getFM(), currentInfo.getServiceId(),
+                    currentInfo.getUploaderUrl(), currentInfo.getUploaderName());
+        } catch (final Exception e) {
+            ErrorUtil.showUiErrorSnackbar(this, "Opening channel fragment", e);
         }
     }
 
-    private void onBookmarkClicked() {
+    @Override
+    public void onBookmark() {
         if (isBookmarkButtonReady == null || !isBookmarkButtonReady.get()
                 || remotePlaylistManager == null) {
             return;
@@ -475,33 +397,15 @@ public class PlaylistFragment extends BaseListInfoFragment<StreamInfoItem, Playl
         disposables.add(action);
     }
 
-    private void updateBookmarkButtons() {
-        if (playlistBookmarkButton == null || activity == null) {
-            return;
-        }
-
-        final int drawable = playlistEntity == null
-                ? R.drawable.ic_playlist_add : R.drawable.ic_playlist_add_check;
-
-        final int titleRes = playlistEntity == null
-                ? R.string.bookmark_playlist : R.string.unbookmark_playlist;
-
-        playlistBookmarkButton.setIcon(drawable);
-        playlistBookmarkButton.setTitle(titleRes);
-    }
-
     private void setStreamCountAndOverallDuration(final List<StreamInfoItem> list,
                                                   final boolean isDurationComplete) {
-        if (activity != null && headerBinding != null) {
+        if (activity != null) {
             playlistOverallDurationSeconds += list.stream()
                     .mapToLong(x -> x.getDuration())
                     .sum();
-            headerBinding.playlistStreamCount.setText(
-                Localization.concatenateStrings(
-                    Localization.localizeStreamCount(activity, streamCount),
-                    Localization.getDurationString(playlistOverallDurationSeconds,
-                            isDurationComplete, true))
-            );
+            page.setSummary(Localization.localizeStreamCount(activity, streamCount) + ", "
+                    + Localization.getDurationString(playlistOverallDurationSeconds,
+                            isDurationComplete, true));
         }
     }
 

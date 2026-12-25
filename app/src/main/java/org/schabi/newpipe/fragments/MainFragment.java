@@ -1,57 +1,40 @@
 package org.schabi.newpipe.fragments;
 
-import static android.widget.RelativeLayout.ABOVE;
-import static android.widget.RelativeLayout.ALIGN_PARENT_BOTTOM;
-import static android.widget.RelativeLayout.ALIGN_PARENT_TOP;
-import static android.widget.RelativeLayout.BELOW;
-import static com.google.android.material.tabs.TabLayout.INDICATOR_GRAVITY_BOTTOM;
-import static com.google.android.material.tabs.TabLayout.INDICATOR_GRAVITY_TOP;
-
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.content.res.ColorStateList;
-import android.graphics.Color;
 import android.os.Bundle;
 import android.util.Log;
+import android.util.SparseArray;
 import android.view.LayoutInflater;
-import android.view.Menu;
-import android.view.MenuInflater;
-import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.RelativeLayout;
 
-import androidx.annotation.ColorInt;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.appcompat.app.ActionBar;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentManager;
 import androidx.fragment.app.FragmentStatePagerAdapterMenuWorkaround;
 import androidx.preference.PreferenceManager;
 import androidx.viewpager.widget.ViewPager;
 
-import com.google.android.material.tabs.TabLayout;
-
 import org.schabi.newpipe.BaseFragment;
 import org.schabi.newpipe.R;
-import org.schabi.newpipe.databinding.FragmentMainBinding;
 import org.schabi.newpipe.error.ErrorInfo;
-import org.schabi.newpipe.error.ErrorUtil;
 import org.schabi.newpipe.error.UserAction;
 import org.schabi.newpipe.local.playlist.LocalPlaylistFragment;
 import org.schabi.newpipe.settings.tabs.Tab;
 import org.schabi.newpipe.settings.tabs.TabsManager;
-import org.schabi.newpipe.util.NavigationHelper;
-import org.schabi.newpipe.util.ServiceHelper;
-import org.schabi.newpipe.util.ThemeHelper;
-import org.schabi.newpipe.views.ScrollableTabLayout;
+import org.schabi.newpipe.windtunnel.TabbedPage;
+import org.schabi.newpipe.windtunnel.TabbedPageState;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
-public class MainFragment extends BaseFragment implements TabLayout.OnTabSelectedListener {
-    private FragmentMainBinding binding;
+public class MainFragment extends BaseFragment implements TabbedPage {
+    private final TabbedPageState tabs = new TabbedPageState();
+    @Nullable
+    private ViewPager pager;
     private SelectedTabsPagerAdapter pagerAdapter;
 
     private final List<Tab> tabsList = new ArrayList<>();
@@ -72,7 +55,6 @@ public class MainFragment extends BaseFragment implements TabLayout.OnTabSelecte
     @Override
     public void onCreate(final Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setHasOptionsMenu(true);
         tabsManager = TabsManager.getManager(activity);
         tabsManager.setSavedTabsListener(() -> {
             if (DEBUG) {
@@ -97,20 +79,35 @@ public class MainFragment extends BaseFragment implements TabLayout.OnTabSelecte
     public View onCreateView(@NonNull final LayoutInflater inflater,
                              @Nullable final ViewGroup container,
                              @Nullable final Bundle savedInstanceState) {
-        return inflater.inflate(R.layout.fragment_main, container, false);
+        final MainPagerView view = new MainPagerView(requireContext(), tabs);
+        pager = view.getPager();
+        return view;
     }
 
     @Override
     protected void initViews(final View rootView, final Bundle savedInstanceState) {
         super.initViews(rootView, savedInstanceState);
 
-        binding = FragmentMainBinding.bind(rootView);
-
-        binding.mainTabLayout.setupWithViewPager(binding.pager);
-        binding.mainTabLayout.addOnTabSelectedListener(this);
+        pager.addOnPageChangeListener(new ViewPager.SimpleOnPageChangeListener() {
+            @Override
+            public void onPageSelected(final int position) {
+                showTab(position);
+            }
+        });
+        tabs.setOnPick(position -> {
+            if (pager != null) {
+                pager.setCurrentItem(position);
+            }
+        });
+        tabs.setAtBottom(mainTabsPositionBottom);
 
         setupTabs();
-        updateTabLayoutPosition();
+    }
+
+    @NonNull
+    @Override
+    public TabbedPageState getTabs() {
+        return tabs;
     }
 
     @Override
@@ -127,7 +124,7 @@ public class MainFragment extends BaseFragment implements TabLayout.OnTabSelecte
         final boolean newMainTabsPosition = prefs.getBoolean(mainTabsPositionKey, false);
         if (mainTabsPositionBottom != newMainTabsPosition) {
             mainTabsPositionBottom = newMainTabsPosition;
-            updateTabLayoutPosition();
+            tabs.setAtBottom(newMainTabsPosition);
         }
     }
 
@@ -135,50 +132,15 @@ public class MainFragment extends BaseFragment implements TabLayout.OnTabSelecte
     public void onDestroy() {
         super.onDestroy();
         tabsManager.unsetSavedTabsListener();
-        if (binding != null) {
-            binding.pager.setAdapter(null);
-            binding = null;
-        }
     }
 
     @Override
     public void onDestroyView() {
+        if (pager != null) {
+            pager.setAdapter(null);
+            pager = null;
+        }
         super.onDestroyView();
-        binding = null;
-    }
-
-    /*//////////////////////////////////////////////////////////////////////////
-    // Menu
-    //////////////////////////////////////////////////////////////////////////*/
-
-    @Override
-    public void onCreateOptionsMenu(@NonNull final Menu menu,
-                                    @NonNull final MenuInflater inflater) {
-        super.onCreateOptionsMenu(menu, inflater);
-        if (DEBUG) {
-            Log.d(TAG, "onCreateOptionsMenu() called with: "
-                    + "menu = [" + menu + "], inflater = [" + inflater + "]");
-        }
-        inflater.inflate(R.menu.menu_main_fragment, menu);
-
-        final ActionBar supportActionBar = activity.getSupportActionBar();
-        if (supportActionBar != null) {
-            supportActionBar.setDisplayHomeAsUpEnabled(false);
-        }
-    }
-
-    @Override
-    public boolean onOptionsItemSelected(final MenuItem item) {
-        if (item.getItemId() == R.id.action_search) {
-            try {
-                NavigationHelper.openSearchFragment(getFM(),
-                        ServiceHelper.getSelectedServiceId(activity), "");
-            } catch (final Exception e) {
-                ErrorUtil.showUiErrorSnackbar(this, "Opening search fragment", e);
-            }
-            return true;
-        }
-        return super.onOptionsItemSelected(item);
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -191,88 +153,34 @@ public class MainFragment extends BaseFragment implements TabLayout.OnTabSelecte
 
         if (pagerAdapter == null || !pagerAdapter.sameTabs(tabsList)) {
             pagerAdapter = new SelectedTabsPagerAdapter(requireContext(),
-                    getChildFragmentManager(), tabsList);
+                    getChildFragmentManager(), tabsList, tabs::setCurrent);
         }
 
-        binding.pager.setAdapter(null);
-        binding.pager.setAdapter(pagerAdapter);
+        final int before = tabs.getSelected();
+        pager.setAdapter(null);
+        pager.setAdapter(pagerAdapter);
 
-        updateTabsIconAndDescription();
-        updateTitleForTab(binding.pager.getCurrentItem());
+        final List<String> titles = new ArrayList<>();
+        for (final Tab tab : tabsList) {
+            titles.add(tab.getTabName(requireContext()));
+        }
+        tabs.setTitles(titles);
+        final int selected = before < titles.size() ? before : 0;
+        pager.setCurrentItem(selected, false);
+        showTab(selected);
 
         hasTabsChanged = false;
     }
 
-    private void updateTabsIconAndDescription() {
-        for (int i = 0; i < tabsList.size(); i++) {
-            final TabLayout.Tab tabToSet = binding.mainTabLayout.getTabAt(i);
-            if (tabToSet != null) {
-                final Tab tab = tabsList.get(i);
-                tabToSet.setIcon(tab.getTabIconRes(requireContext()));
-                tabToSet.setContentDescription(tab.getTabName(requireContext()));
-            }
-        }
-    }
-
-    private void updateTitleForTab(final int tabPosition) {
-        setTitle(tabsList.get(tabPosition).getTabName(requireContext()));
+    private void showTab(final int position) {
+        tabs.setSelected(position);
+        tabs.setCurrent(pagerAdapter.getShown(position));
     }
 
     public void commitPlaylistTabs() {
         pagerAdapter.getLocalPlaylistFragments()
                 .stream()
                 .forEach(LocalPlaylistFragment::saveImmediate);
-    }
-
-    private void updateTabLayoutPosition() {
-        final ScrollableTabLayout tabLayout = binding.mainTabLayout;
-        final ViewPager viewPager = binding.pager;
-        final boolean bottom = mainTabsPositionBottom;
-
-        // change layout params to make the tab layout appear either at the top or at the bottom
-        final var tabParams = (RelativeLayout.LayoutParams) tabLayout.getLayoutParams();
-        final var pagerParams = (RelativeLayout.LayoutParams) viewPager.getLayoutParams();
-
-        tabParams.removeRule(bottom ? ALIGN_PARENT_TOP : ALIGN_PARENT_BOTTOM);
-        tabParams.addRule(bottom ? ALIGN_PARENT_BOTTOM : ALIGN_PARENT_TOP);
-        pagerParams.removeRule(bottom ? BELOW : ABOVE);
-        pagerParams.addRule(bottom ? ABOVE : BELOW, R.id.main_tab_layout);
-        tabLayout.setSelectedTabIndicatorGravity(
-                bottom ? INDICATOR_GRAVITY_TOP : INDICATOR_GRAVITY_BOTTOM);
-
-        tabLayout.setLayoutParams(tabParams);
-        viewPager.setLayoutParams(pagerParams);
-
-        // change the background and icon color of the tab layout:
-        // service-colored at the top, app-background-colored at the bottom
-        tabLayout.setBackgroundColor(ThemeHelper.resolveColorFromAttr(requireContext(),
-                bottom ? android.R.attr.windowBackground : R.attr.colorPrimary));
-
-        @ColorInt final int iconColor = bottom
-                ? ThemeHelper.resolveColorFromAttr(requireContext(), android.R.attr.colorAccent)
-                : Color.WHITE;
-        tabLayout.setTabRippleColor(ColorStateList.valueOf(iconColor).withAlpha(32));
-        tabLayout.setTabIconTint(ColorStateList.valueOf(iconColor));
-        tabLayout.setSelectedTabIndicatorColor(iconColor);
-    }
-
-    @Override
-    public void onTabSelected(final TabLayout.Tab selectedTab) {
-        if (DEBUG) {
-            Log.d(TAG, "onTabSelected() called with: selectedTab = [" + selectedTab + "]");
-        }
-        updateTitleForTab(selectedTab.getPosition());
-    }
-
-    @Override
-    public void onTabUnselected(final TabLayout.Tab tab) { }
-
-    @Override
-    public void onTabReselected(final TabLayout.Tab tab) {
-        if (DEBUG) {
-            Log.d(TAG, "onTabReselected() called with: tab = [" + tab + "]");
-        }
-        updateTitleForTab(tab.getPosition());
     }
 
     public static final class SelectedTabsPagerAdapter
@@ -288,12 +196,19 @@ public class MainFragment extends BaseFragment implements TabLayout.OnTabSelecte
          */
         private final List<LocalPlaylistFragment> localPlaylistFragments = new ArrayList<>();
 
+        /** The fragments that exist at the moment, by their position. */
+        private final SparseArray<Object> shown = new SparseArray<>();
+
+        private final Consumer<Object> onPrimary;
+
         private SelectedTabsPagerAdapter(final Context context,
                                          final FragmentManager fragmentManager,
-                                         final List<Tab> tabsList) {
+                                         final List<Tab> tabsList,
+                                         final Consumer<Object> onPrimary) {
             super(fragmentManager, BEHAVIOR_RESUME_ONLY_CURRENT_FRAGMENT);
             this.context = context;
             this.internalTabsList = new ArrayList<>(tabsList);
+            this.onPrimary = onPrimary;
         }
 
         @NonNull
@@ -322,6 +237,26 @@ public class MainFragment extends BaseFragment implements TabLayout.OnTabSelecte
 
         public List<LocalPlaylistFragment> getLocalPlaylistFragments() {
             return localPlaylistFragments;
+        }
+
+        @NonNull
+        @Override
+        public Object instantiateItem(@NonNull final ViewGroup container, final int position) {
+            final Object item = super.instantiateItem(container, position);
+            shown.put(position, item);
+            return item;
+        }
+
+        @Nullable
+        Object getShown(final int position) {
+            return shown.get(position);
+        }
+
+        @Override
+        public void setPrimaryItem(@NonNull final ViewGroup container, final int position,
+                                   @NonNull final Object object) {
+            super.setPrimaryItem(container, position, object);
+            onPrimary.accept(object);
         }
 
         @Override

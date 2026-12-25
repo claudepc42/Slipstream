@@ -1,10 +1,8 @@
 package org.schabi.newpipe.local.dialog;
 
-import android.app.Dialog;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.os.Bundle;
-import android.view.Window;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -12,9 +10,12 @@ import androidx.fragment.app.DialogFragment;
 import androidx.fragment.app.FragmentManager;
 
 import org.schabi.newpipe.NewPipeDatabase;
+import org.schabi.newpipe.R;
 import org.schabi.newpipe.database.stream.model.StreamEntity;
+import org.schabi.newpipe.download.DownloadSheets;
 import org.schabi.newpipe.local.playlist.LocalPlaylistManager;
 import org.schabi.newpipe.player.Player;
+import org.schabi.newpipe.util.Localization;
 import org.schabi.newpipe.util.StateSaver;
 
 import java.util.List;
@@ -44,6 +45,7 @@ public abstract class PlaylistDialog extends DialogFragment implements StateSave
     public void onCreate(@Nullable final Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         savedState = StateSaver.tryToRestore(savedInstanceState, this);
+        setStyle(STYLE_NO_FRAME, R.style.WindTunnelSheetTheme);
     }
 
     @Override
@@ -56,16 +58,22 @@ public abstract class PlaylistDialog extends DialogFragment implements StateSave
         return streamEntities;
     }
 
-    @NonNull
     @Override
-    public Dialog onCreateDialog(final Bundle savedInstanceState) {
-        final Dialog dialog = super.onCreateDialog(savedInstanceState);
-        //remove title
-        final Window window = dialog.getWindow();
-        if (window != null) {
-            window.requestFeature(Window.FEATURE_NO_TITLE);
+    public void onStart() {
+        super.onStart();
+        DownloadSheets.fillScreen(getDialog());
+    }
+
+    /**
+     * @return what is about to be added, in a few words
+     */
+    @NonNull
+    protected String describeStreams() {
+        if (streamEntities == null || streamEntities.isEmpty()) {
+            return "";
         }
-        return dialog;
+        return streamEntities.size() == 1 ? streamEntities.get(0).getTitle()
+                : Localization.localizeStreamCount(requireContext(), streamEntities.size());
     }
 
     @Override

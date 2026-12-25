@@ -95,14 +95,15 @@
         <activity
             android:name=".qr.QrScanActivity"
             android:exported="false"
-            android:label="@string/qr_scan_prompt" />
+            android:label="@string/qr_scan_prompt"
+            android:theme="@style/WindTunnelRouterTheme" />
 
         <activity
             android:name=".qr.PortraitCaptureActivity"
             android:exported="false"
             android:screenOrientation="sensorPortrait"
             android:stateNotNeeded="true"
-            android:theme="@style/zxing_CaptureTheme"
+            android:theme="@style/WindTunnelTheme"
             android:windowSoftInputMode="stateAlwaysHidden" />
 
         <activity
@@ -203,7 +204,7 @@
             android:exported="true"
             android:label="@string/preferred_open_action_share_menu_title"
             android:taskAffinity=""
-            android:theme="@style/RouterActivityThemeDark">
+            android:theme="@style/WindTunnelRouterTheme">
 
             <!-- Youtube filter -->
             <intent-filter>

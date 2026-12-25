@@ -38,7 +38,7 @@ public class VideoAudioSettingsFragment extends BasePreferenceFragment {
                         && newSetting.equals(getString(R.string.minimize_on_exit_popup_key))
                         && !Settings.canDrawOverlays(getContext())) {
 
-                    Snackbar.make(getListView(), R.string.permission_display_over_apps,
+                    Snackbar.make(requireView(), R.string.permission_display_over_apps,
                             Snackbar.LENGTH_INDEFINITE)
                             .setAction(R.string.settings, view ->
                                     PermissionHelper.checkSystemAlertWindowPermission(getContext()))

@@ -3,8 +3,8 @@ package org.schabi.newpipe.fragments.list.playlist;
 import org.schabi.newpipe.player.playqueue.PlayQueue;
 
 /**
- * Interface for {@code R.layout.playlist_control} view holders
- * to give access to the play queue.
+ * A page with a list of videos that can be played, see
+ * {@link org.schabi.newpipe.util.PlayButtonHelper}.
  */
 public interface PlaylistControlViewHolder {
     PlayQueue getPlayQueue();

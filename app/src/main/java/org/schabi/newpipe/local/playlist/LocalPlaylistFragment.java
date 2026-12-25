@@ -1,38 +1,23 @@
 package org.schabi.newpipe.local.playlist;
 
-import static android.view.ViewGroup.LayoutParams.MATCH_PARENT;
-import static android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 import static org.schabi.newpipe.error.ErrorUtil.showUiErrorSnackbar;
-import static org.schabi.newpipe.ktx.ViewUtils.animate;
 import static org.schabi.newpipe.local.playlist.ExportPlaylistKt.export;
 import static org.schabi.newpipe.local.playlist.PlayListShareMode.JUST_URLS;
 import static org.schabi.newpipe.local.playlist.PlayListShareMode.WITH_TITLES;
 import static org.schabi.newpipe.local.playlist.PlayListShareMode.YOUTUBE_TEMP_PLAYLIST;
-import static org.schabi.newpipe.util.ThemeHelper.shouldUseGridLayout;
-
 
 import android.content.Context;
 import android.os.Bundle;
-import android.os.Parcelable;
-import android.text.InputType;
 import android.text.TextUtils;
 import android.util.Log;
-import android.view.LayoutInflater;
-import android.view.Menu;
-import android.view.MenuInflater;
-import android.view.MenuItem;
 import android.view.View;
-import android.view.ViewGroup;
-import android.widget.LinearLayout;
-import android.widget.LinearLayout.LayoutParams;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.appcompat.app.AlertDialog;
+import androidx.annotation.StringRes;
+import androidx.compose.ui.graphics.vector.ImageVector;
 import androidx.lifecycle.ViewModelProvider;
-import androidx.recyclerview.widget.ItemTouchHelper;
-import androidx.recyclerview.widget.RecyclerView;
 
 import com.evernote.android.state.State;
 import org.reactivestreams.Subscriber;
@@ -43,9 +28,6 @@ import org.schabi.newpipe.database.LocalItem;
 import org.schabi.newpipe.database.playlist.PlaylistStreamEntry;
 import org.schabi.newpipe.database.playlist.model.PlaylistEntity;
 import org.schabi.newpipe.database.stream.model.StreamEntity;
-import org.schabi.newpipe.databinding.DialogEditTextBinding;
-import org.schabi.newpipe.databinding.LocalPlaylistHeaderBinding;
-import org.schabi.newpipe.databinding.PlaylistControlBinding;
 import org.schabi.newpipe.error.ErrorInfo;
 import org.schabi.newpipe.error.UserAction;
 import org.schabi.newpipe.extractor.stream.StreamInfoItem;
@@ -54,22 +36,25 @@ import org.schabi.newpipe.fragments.list.playlist.PlaylistControlViewHolder;
 import org.schabi.newpipe.info_list.dialog.InfoItemDialog;
 import org.schabi.newpipe.info_list.dialog.StreamDialogDefaultEntry;
 import org.schabi.newpipe.local.BaseLocalListFragment;
+import org.schabi.newpipe.local.LocalPages;
+import org.schabi.newpipe.local.LocalPlaylistPageState;
 import org.schabi.newpipe.player.playqueue.PlayQueue;
 import org.schabi.newpipe.player.playqueue.SinglePlayQueue;
-import org.schabi.newpipe.util.DeviceUtils;
 import org.schabi.newpipe.util.Localization;
 import org.schabi.newpipe.util.NavigationHelper;
-import org.schabi.newpipe.util.OnClickGesture;
 import org.schabi.newpipe.util.PlayButtonHelper;
 import org.schabi.newpipe.util.debounce.DebounceSavable;
 import org.schabi.newpipe.util.debounce.DebounceSaver;
 import org.schabi.newpipe.util.external_communication.ShareUtils;
+import org.schabi.newpipe.windtunnel.Choice;
+import org.schabi.newpipe.windtunnel.TunnelDialogs;
+import org.schabi.newpipe.windtunnel.WindTunnelIcons;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.Supplier;
+
+import kotlin.Unit;
 
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.core.Single;
@@ -84,13 +69,8 @@ public class LocalPlaylistFragment extends BaseLocalListFragment<List<PlaylistSt
     protected Long playlistId;
     @State
     protected String name;
-    @State
-    Parcelable itemsListState;
 
-    private LocalPlaylistHeaderBinding headerBinding;
-    private PlaylistControlBinding playlistControlBinding;
-
-    private ItemTouchHelper itemTouchHelper;
+    private final LocalPlaylistPageState page = new LocalPlaylistPageState();
 
     private LocalPlaylistManager playlistManager;
     private LocalPlaylistViewModel viewModel;
@@ -144,24 +124,11 @@ public class LocalPlaylistFragment extends BaseLocalListFragment<List<PlaylistSt
         debounceSaver = new DebounceSaver(this);
     }
 
+    @NonNull
     @Override
-    public View onCreateView(@NonNull final LayoutInflater inflater,
-                             @Nullable final ViewGroup container,
-                             @Nullable final Bundle savedInstanceState) {
-        return inflater.inflate(R.layout.fragment_playlist, container, false);
-    }
-
-    ///////////////////////////////////////////////////////////////////////////
-    // Fragment Lifecycle - Views
-    ///////////////////////////////////////////////////////////////////////////
-
-    @Override
-    public void setTitle(final String title) {
-        super.setTitle(title);
-
-        if (headerBinding != null) {
-            headerBinding.playlistTitleView.setText(title);
-        }
+    protected View createPage() {
+        return LocalPages.playlist(this, page, localItems, status, this,
+                PlayButtonHelper.playEvents(activity, this), this::createRenameDialog);
     }
 
     @Override
@@ -170,74 +137,66 @@ public class LocalPlaylistFragment extends BaseLocalListFragment<List<PlaylistSt
         setTitle(name);
     }
 
+    ///////////////////////////////////////////////////////////////////////////
+    // What the page asks for
+    ///////////////////////////////////////////////////////////////////////////
+
     @Override
-    protected Supplier<View> getListHeaderSupplier() {
-        headerBinding = LocalPlaylistHeaderBinding.inflate(activity.getLayoutInflater(), itemsList,
-            false);
-        playlistControlBinding = headerBinding.playlistControl;
-
-        headerBinding.playlistTitleView.setSelected(true);
-
-        return headerBinding::getRoot;
+    public void onPicked(@NonNull final LocalItem selectedItem) {
+        if (selectedItem instanceof PlaylistStreamEntry entry) {
+            final StreamEntity item = entry.getStreamEntity();
+            NavigationHelper.openVideoDetailFragment(requireContext(), getFM(),
+                    item.getServiceId(), item.getUrl(), item.getTitle(), null, false);
+        }
     }
 
     @Override
-    protected void initListeners() {
-        super.initListeners();
+    public void onHeld(@NonNull final LocalItem selectedItem) {
+        if (selectedItem instanceof PlaylistStreamEntry) {
+            showInfoItemDialog((PlaylistStreamEntry) selectedItem);
+        }
+    }
 
-        headerBinding.playlistTitleView.setOnClickListener(view -> createRenameDialog());
+    @Override
+    public void onMoved(final int from, final int to) {
+        if (localItems.move(from, to)) {
+            debounceSaver.setHasChangesToSave();
+        }
+    }
 
-        itemTouchHelper = new ItemTouchHelper(getItemTouchCallback());
-        itemTouchHelper.attachToRecyclerView(itemsList);
+    @Override
+    public void onSorted() {
+        saveImmediate();
+    }
 
-        itemListAdapter.setSelectedListener(new OnClickGesture<>() {
-            @Override
-            public void selected(final LocalItem selectedItem) {
-                if (selectedItem instanceof PlaylistStreamEntry entry) {
-                    final StreamEntity item = entry.getStreamEntity();
-                    NavigationHelper.openVideoDetailFragment(requireContext(), getFM(),
-                            item.getServiceId(), item.getUrl(), item.getTitle(), null, false);
-                }
-            }
+    @NonNull
+    @Override
+    public List<Choice> menu() {
+        final List<Choice> choices = new ArrayList<>();
+        choices.add(choice(R.string.share, WindTunnelIcons.INSTANCE.getShare(),
+                this::createShareConfirmationDialog));
+        choices.add(choice(R.string.rename_playlist, WindTunnelIcons.INSTANCE.getEdit(),
+                this::createRenameDialog));
+        choices.add(choice(R.string.remove_watched, WindTunnelIcons.INSTANCE.getEye(),
+                this::openRemoveWatchedConfirmationDialog));
+        choices.add(choice(R.string.remove_duplicates, WindTunnelIcons.INSTANCE.getCopy(),
+                this::openRemoveDuplicatesDialog));
+        choices.addAll(super.menu());
+        return choices;
+    }
 
-            @Override
-            public void held(final LocalItem selectedItem) {
-                if (selectedItem instanceof PlaylistStreamEntry) {
-                    showInfoItemDialog((PlaylistStreamEntry) selectedItem);
-                }
-            }
-
-            @Override
-            public void drag(final LocalItem selectedItem,
-                             final RecyclerView.ViewHolder viewHolder) {
-                if (itemTouchHelper != null) {
-                    itemTouchHelper.startDrag(viewHolder);
-                }
-            }
+    @NonNull
+    private Choice choice(@StringRes final int label, @NonNull final ImageVector icon,
+                          @NonNull final Runnable action) {
+        return new Choice(getString(label), icon, false, () -> {
+            action.run();
+            return Unit.INSTANCE;
         });
     }
 
     ///////////////////////////////////////////////////////////////////////////
     // Fragment Lifecycle - Loading
     ///////////////////////////////////////////////////////////////////////////
-
-    @Override
-    public void showLoading() {
-        super.showLoading();
-        if (headerBinding != null) {
-            animate(headerBinding.getRoot(), false, 200);
-            animate(playlistControlBinding.getRoot(), false, 200);
-        }
-    }
-
-    @Override
-    public void hideLoading() {
-        super.hideLoading();
-        if (headerBinding != null) {
-            animate(headerBinding.getRoot(), true, 200);
-            animate(playlistControlBinding.getRoot(), true, 200);
-        }
-    }
 
     @Override
     public void startLoading(final boolean forceLoad) {
@@ -267,34 +226,14 @@ public class LocalPlaylistFragment extends BaseLocalListFragment<List<PlaylistSt
     @Override
     public void onPause() {
         super.onPause();
-        itemsListState = itemsList.getLayoutManager().onSaveInstanceState();
 
         // Save on exit
         saveImmediate();
     }
 
     @Override
-    public void onCreateOptionsMenu(@NonNull final Menu menu,
-                                    @NonNull final MenuInflater inflater) {
-        if (DEBUG) {
-            Log.d(TAG, "onCreateOptionsMenu() called with: "
-                    + "menu = [" + menu + "], inflater = [" + inflater + "]");
-        }
-        super.onCreateOptionsMenu(menu, inflater);
-        inflater.inflate(R.menu.menu_local_playlist, menu);
-    }
-
-    @Override
     public void onDestroyView() {
         super.onDestroyView();
-
-        if (itemListAdapter != null) {
-            itemListAdapter.unsetSelectedListener();
-        }
-
-        headerBinding = null;
-        playlistControlBinding = null;
-
 
         if (databaseSubscription != null) {
             databaseSubscription.cancel();
@@ -304,7 +243,6 @@ public class LocalPlaylistFragment extends BaseLocalListFragment<List<PlaylistSt
         }
 
         databaseSubscription = null;
-        itemTouchHelper = null;
     }
 
     @Override
@@ -370,22 +308,6 @@ public class LocalPlaylistFragment extends BaseLocalListFragment<List<PlaylistSt
         };
     }
 
-    @Override
-    public boolean onOptionsItemSelected(final MenuItem item) {
-        if (item.getItemId() == R.id.menu_item_share_playlist) {
-            createShareConfirmationDialog();
-        } else if (item.getItemId() == R.id.menu_item_rename_playlist) {
-            createRenameDialog();
-        } else if (item.getItemId() == R.id.menu_item_remove_watched) {
-            openRemoveWatchedConfirmationDialog();
-        } else if (item.getItemId() == R.id.menu_item_remove_duplicates) {
-            openRemoveDuplicatesDialog();
-        } else {
-            return super.onOptionsItemSelected(item);
-        }
-        return true;
-    }
-
     /**
      * Shares the playlist in one of 3 ways, depending on the value of {@code shareMode}:
      * <ul>
@@ -431,26 +353,13 @@ public class LocalPlaylistFragment extends BaseLocalListFragment<List<PlaylistSt
     @Override
     public void handleResult(@NonNull final List<PlaylistStreamEntry> result) {
         super.handleResult(result);
-        if (itemListAdapter == null) {
-            return;
-        }
-
-        itemListAdapter.clearStreamItemList();
+        localItems.set(result);
+        setStreamCountAndOverallDuration(localItems.getItemsList());
 
         if (result.isEmpty()) {
             showEmptyState();
             return;
         }
-
-        itemListAdapter.addItems(result);
-        if (itemsListState != null) {
-            itemsList.getLayoutManager().onRestoreInstanceState(itemsListState);
-            itemsListState = null;
-        }
-        setStreamCountAndOverallDuration(itemListAdapter.getItemsList());
-
-        PlayButtonHelper.initPlaylistControlClickListener(activity, playlistControlBinding, this);
-
         hideLoading();
     }
 
@@ -475,20 +384,9 @@ public class LocalPlaylistFragment extends BaseLocalListFragment<List<PlaylistSt
             return;
         }
 
-        final var dialogBinding = DialogEditTextBinding.inflate(getLayoutInflater());
-        dialogBinding.dialogEditText.setHint(R.string.name);
-        dialogBinding.dialogEditText.setInputType(InputType.TYPE_CLASS_TEXT);
-        dialogBinding.dialogEditText.setSelection(dialogBinding.dialogEditText.getText().length());
-        dialogBinding.dialogEditText.setText(name);
-
-        new AlertDialog.Builder(getContext())
-                .setTitle(R.string.rename_playlist)
-                .setView(dialogBinding.getRoot())
-                .setCancelable(true)
-                .setNegativeButton(R.string.cancel, null)
-                .setPositiveButton(R.string.rename, (dialogInterface, i) ->
-                        changePlaylistName(dialogBinding.dialogEditText.getText().toString()))
-                .show();
+        TunnelDialogs.enterText(requireActivity(), getString(R.string.rename_playlist),
+                getString(R.string.name), name, getString(R.string.rename),
+                this::changePlaylistName);
     }
 
     private void changePlaylistName(final String title) {
@@ -543,8 +441,8 @@ public class LocalPlaylistFragment extends BaseLocalListFragment<List<PlaylistSt
 
         final long thumbnailStreamId;
 
-        if (!itemListAdapter.getItemsList().isEmpty()) {
-            thumbnailStreamId = ((PlaylistStreamEntry) itemListAdapter.getItemsList().get(0))
+        if (!localItems.getItemsList().isEmpty()) {
+            thumbnailStreamId = ((PlaylistStreamEntry) localItems.getItemsList().get(0))
                     .getStreamEntity().getUid();
         } else {
             thumbnailStreamId = PlaylistEntity.DEFAULT_THUMBNAIL_ID;
@@ -554,13 +452,9 @@ public class LocalPlaylistFragment extends BaseLocalListFragment<List<PlaylistSt
     }
 
     private void openRemoveDuplicatesDialog() {
-        new AlertDialog.Builder(this.getActivity())
-                .setTitle(R.string.remove_duplicates_title)
-                .setMessage(R.string.remove_duplicates_message)
-                .setPositiveButton(R.string.ok, (dialog, i) ->
-                        removeDuplicatesInPlaylist())
-                .setNeutralButton(R.string.cancel, null)
-                .show();
+        TunnelDialogs.ask(requireActivity(), getString(R.string.remove_duplicates_title),
+                getString(R.string.remove_duplicates_message),
+                getString(R.string.remove_duplicates), this::removeDuplicatesInPlaylist);
     }
 
     private void removeDuplicatesInPlaylist() {
@@ -568,16 +462,12 @@ public class LocalPlaylistFragment extends BaseLocalListFragment<List<PlaylistSt
     }
 
     private void deleteItem(final PlaylistStreamEntry item) {
-        if (itemListAdapter == null) {
-            return;
-        }
-
-        itemListAdapter.removeItem(item);
+        localItems.removeItem(item);
         if (playlistManager.getPlaylistThumbnailStreamId(playlistId) == item.getStreamId()) {
             updateThumbnailUrl();
         }
 
-        setStreamCountAndOverallDuration(itemListAdapter.getItemsList());
+        setStreamCountAndOverallDuration(localItems.getItemsList());
         debounceSaver.setHasChangesToSave();
         saveImmediate();
     }
@@ -589,7 +479,7 @@ public class LocalPlaylistFragment extends BaseLocalListFragment<List<PlaylistSt
      */
     @Override
     public void saveImmediate() {
-        if (playlistManager == null || itemListAdapter == null) {
+        if (playlistManager == null) {
             return;
         }
 
@@ -599,7 +489,7 @@ public class LocalPlaylistFragment extends BaseLocalListFragment<List<PlaylistSt
             return;
         }
 
-        final List<LocalItem> items = itemListAdapter.getItemsList();
+        final List<LocalItem> items = localItems.getItemsList();
         final List<Long> streamIds = new ArrayList<>(items.size());
         for (final LocalItem item : items) {
             if (item instanceof PlaylistStreamEntry entry) {
@@ -627,74 +517,12 @@ public class LocalPlaylistFragment extends BaseLocalListFragment<List<PlaylistSt
     }
 
 
-    private ItemTouchHelper.SimpleCallback getItemTouchCallback() {
-        int directions = ItemTouchHelper.UP | ItemTouchHelper.DOWN;
-        if (shouldUseGridLayout(requireContext())) {
-            directions |= ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT;
-        }
-        return new ItemTouchHelper.SimpleCallback(directions,
-                ItemTouchHelper.ACTION_STATE_IDLE) {
-            @Override
-            public int interpolateOutOfBoundsScroll(@NonNull final RecyclerView recyclerView,
-                                                    final int viewSize,
-                                                    final int viewSizeOutOfBounds,
-                                                    final int totalSize,
-                                                    final long msSinceStartScroll) {
-                final int standardSpeed = super.interpolateOutOfBoundsScroll(recyclerView,
-                        viewSize, viewSizeOutOfBounds, totalSize, msSinceStartScroll);
-                final int minimumAbsVelocity = Math.max(MINIMUM_INITIAL_DRAG_VELOCITY,
-                        Math.abs(standardSpeed));
-                return minimumAbsVelocity * (int) Math.signum(viewSizeOutOfBounds);
-            }
-
-            @Override
-            public boolean onMove(@NonNull final RecyclerView recyclerView,
-                                  @NonNull final RecyclerView.ViewHolder source,
-                                  @NonNull final RecyclerView.ViewHolder target) {
-                if (source.getItemViewType() != target.getItemViewType()
-                        || itemListAdapter == null) {
-                    return false;
-                }
-
-                final int sourceIndex = source.getBindingAdapterPosition();
-                final int targetIndex = target.getBindingAdapterPosition();
-                final boolean isSwapped = itemListAdapter.swapItems(sourceIndex, targetIndex);
-                if (isSwapped) {
-                    debounceSaver.setHasChangesToSave();
-                }
-                return isSwapped;
-            }
-
-            @Override
-            public void clearView(@NonNull final RecyclerView recyclerView,
-                                  @NonNull final RecyclerView.ViewHolder viewHolder) {
-                super.clearView(recyclerView, viewHolder);
-                saveImmediate();
-            }
-
-            @Override
-            public boolean isLongPressDragEnabled() {
-                return false;
-            }
-
-            @Override
-            public boolean isItemViewSwipeEnabled() {
-                return false;
-            }
-
-            @Override
-            public void onSwiped(@NonNull final RecyclerView.ViewHolder viewHolder,
-                                 final int swipeDir) {
-            }
-        };
-    }
-
     /*//////////////////////////////////////////////////////////////////////////
     // Utils
     //////////////////////////////////////////////////////////////////////////*/
 
     private PlayQueue getPlayQueueStartingAt(final PlaylistStreamEntry infoItem) {
-        return getPlayQueue(Math.max(itemListAdapter.getItemsList().indexOf(infoItem), 0));
+        return getPlayQueue(Math.max(localItems.getItemsList().indexOf(infoItem), 0));
     }
 
     protected void showInfoItemDialog(final PlaylistStreamEntry item) {
@@ -738,8 +566,8 @@ public class LocalPlaylistFragment extends BaseLocalListFragment<List<PlaylistSt
         this.name = !TextUtils.isEmpty(title) ? title : "";
     }
 
-    private void setStreamCountAndOverallDuration(final ArrayList<LocalItem> itemsList) {
-        if (activity != null && headerBinding != null) {
+    private void setStreamCountAndOverallDuration(final List<LocalItem> itemsList) {
+        if (activity != null) {
             final long streamCount = itemsList.size();
             final long playlistOverallDurationSeconds = itemsList.stream()
                     .filter(PlaylistStreamEntry.class::isInstance)
@@ -747,12 +575,8 @@ public class LocalPlaylistFragment extends BaseLocalListFragment<List<PlaylistSt
                     .map(PlaylistStreamEntry::getStreamEntity)
                     .mapToLong(StreamEntity::getDuration)
                     .sum();
-            headerBinding.playlistStreamCount.setText(
-                    Localization.concatenateStrings(
-                            Localization.localizeStreamCount(activity, streamCount),
-                            Localization.getDurationString(playlistOverallDurationSeconds,
-                                                            true, true))
-            );
+            page.setSummary(Localization.localizeStreamCount(activity, streamCount) + ", "
+                    + Localization.getDurationString(playlistOverallDurationSeconds, true, true));
         }
     }
 
@@ -762,11 +586,7 @@ public class LocalPlaylistFragment extends BaseLocalListFragment<List<PlaylistSt
     }
 
     private PlayQueue getPlayQueue(final int index) {
-        if (itemListAdapter == null) {
-            return new SinglePlayQueue(Collections.emptyList(), 0);
-        }
-
-        final List<LocalItem> infoItems = itemListAdapter.getItemsList();
+        final List<LocalItem> infoItems = localItems.getItemsList();
         final List<StreamInfoItem> streamInfoItems = new ArrayList<>(infoItems.size());
         for (final LocalItem item : infoItems) {
             if (item instanceof PlaylistStreamEntry) {
@@ -782,19 +602,14 @@ public class LocalPlaylistFragment extends BaseLocalListFragment<List<PlaylistSt
      * After the user has made a choice, the playlist is shared.
      */
     private void createShareConfirmationDialog() {
-        new AlertDialog.Builder(requireContext())
-                .setTitle(R.string.share_playlist)
-                .setCancelable(true)
-                .setPositiveButton(R.string.share_playlist_with_titles, (dialog, which) ->
-                    sharePlaylist(WITH_TITLES)
-                )
-                .setNeutralButton(R.string.share_playlist_as_youtube_temporary_playlist,
-                    (dialog, which) -> sharePlaylist(YOUTUBE_TEMP_PLAYLIST)
-                )
-                .setNegativeButton(R.string.share_playlist_with_list, (dialog, which) ->
-                    sharePlaylist(JUST_URLS)
-                )
-                .show();
+        TunnelDialogs.choose(requireActivity(), getString(R.string.share_playlist), name, List.of(
+                choice(R.string.share_playlist_with_titles, WindTunnelIcons.INSTANCE.getQueue(),
+                        () -> sharePlaylist(WITH_TITLES)),
+                choice(R.string.share_playlist_with_list, WindTunnelIcons.INSTANCE.getShare(),
+                        () -> sharePlaylist(JUST_URLS)),
+                choice(R.string.share_playlist_as_youtube_temporary_playlist,
+                        WindTunnelIcons.INSTANCE.getPlaylist(),
+                        () -> sharePlaylist(YOUTUBE_TEMP_PLAYLIST))));
     }
 
     /**
@@ -802,28 +617,11 @@ public class LocalPlaylistFragment extends BaseLocalListFragment<List<PlaylistSt
      * The user can also choose to remove partially watched streams.
      */
     private void openRemoveWatchedConfirmationDialog() {
-        final android.widget.CheckBox removePartiallyWatchedCheckbox =
-                new android.widget.CheckBox(requireContext());
-        removePartiallyWatchedCheckbox.setText(
-                R.string.remove_watched_popup_partially_watched_streams);
-
-        // Wrap the checkbox in a container with dialog-like horizontal padding
-        // so it aligns with the dialog title and message on the start side.
-        final LinearLayout checkboxContainer = new LinearLayout(requireContext());
-        checkboxContainer.setOrientation(LinearLayout.VERTICAL);
-        final int padding = DeviceUtils.dpToPx(20, requireContext());
-        checkboxContainer.setPadding(padding, padding, padding, 0);
-        checkboxContainer.addView(removePartiallyWatchedCheckbox,
-                new LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-
-        new AlertDialog.Builder(requireContext())
-                .setMessage(R.string.remove_watched_popup_warning)
-                .setTitle(R.string.remove_watched_popup_title)
-                .setView(checkboxContainer)
-                .setPositiveButton(R.string.yes, (d, id) ->
-                        removeWatchedStreams(removePartiallyWatchedCheckbox.isChecked()))
-                .setNegativeButton(R.string.cancel, (d, id) -> d.cancel())
-                .show();
+        TunnelDialogs.askWithOption(requireActivity(),
+                getString(R.string.remove_watched_popup_title),
+                getString(R.string.remove_watched_popup_warning),
+                getString(R.string.remove_watched_popup_partially_watched_streams),
+                getString(R.string.remove_watched), this::removeWatchedStreams);
     }
 
     public void setTabsPagerAdapter(

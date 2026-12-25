@@ -1,72 +1,64 @@
 package org.schabi.newpipe.local;
 
+import static org.schabi.newpipe.util.ThemeHelper.getItemViewMode;
+
 import android.content.SharedPreferences;
-import android.content.res.Resources;
 import android.os.Bundle;
-import android.util.Log;
-import android.view.Menu;
-import android.view.MenuInflater;
+import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.appcompat.app.ActionBar;
-import androidx.fragment.app.Fragment;
 import androidx.preference.PreferenceManager;
-import androidx.recyclerview.widget.GridLayoutManager;
-import androidx.recyclerview.widget.LinearLayoutManager;
-import androidx.recyclerview.widget.RecyclerView;
-import androidx.viewbinding.ViewBinding;
 
+import org.schabi.newpipe.MainMenu;
 import org.schabi.newpipe.R;
-import org.schabi.newpipe.databinding.PignateFooterBinding;
 import org.schabi.newpipe.fragments.BaseStateFragment;
 import org.schabi.newpipe.fragments.list.ListViewContract;
-import org.schabi.newpipe.info_list.ItemViewMode;
+import org.schabi.newpipe.windtunnel.Choice;
 
-import static org.schabi.newpipe.ktx.ViewUtils.animate;
-import static org.schabi.newpipe.ktx.ViewUtils.animateHideRecyclerViewAllowingScrolling;
-import static org.schabi.newpipe.util.ThemeHelper.getItemViewMode;
-
-import java.util.function.Supplier;
+import java.util.List;
 
 /**
- * This fragment is design to be used with persistent data such as
- * {@link org.schabi.newpipe.database.LocalItem}, and does not cache the data contained
- * in the list adapter to avoid extra writes when the it exits or re-enters its lifecycle.
- * <p>
- * This fragment destroys its adapter and views when {@link Fragment#onDestroyView()} is
- * called and is memory efficient when in backstack.
- * </p>
+ * A page with a list of things that are kept on the phone. What it looks like is up to
+ * {@link #createPage()}; this class and its subclasses load the items and react to touches.
  *
  * @param <I> List of {@link org.schabi.newpipe.database.LocalItem}s
  * @param <N> {@link Void}
  */
 public abstract class BaseLocalListFragment<I, N> extends BaseStateFragment<I>
-        implements ListViewContract<I, N>, SharedPreferences.OnSharedPreferenceChangeListener {
+        implements ListViewContract<I, N>, LocalListEvents,
+        SharedPreferences.OnSharedPreferenceChangeListener {
+
+    /** What is in the list. The page redraws itself when it changes. */
+    protected final LocalItems localItems = new LocalItems();
 
     /*//////////////////////////////////////////////////////////////////////////
-    // Views
-    //////////////////////////////////////////////////////////////////////////*/
-
-    private static final int LIST_MODE_UPDATE_FLAG = 0x32;
-    private ViewBinding headerRootBinding;
-    private ViewBinding footerRootBinding;
-    protected LocalItemListAdapter itemListAdapter;
-    protected RecyclerView itemsList;
-    private int updateFlags = 0;
-
-    /*//////////////////////////////////////////////////////////////////////////
-    // Lifecycle - Creation
+    // Lifecycle
     //////////////////////////////////////////////////////////////////////////*/
 
     @Override
     public void onCreate(final Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setHasOptionsMenu(true);
+        localItems.setViewMode(getItemViewMode(requireContext()));
         PreferenceManager.getDefaultSharedPreferences(activity)
                 .registerOnSharedPreferenceChangeListener(this);
     }
+
+    @Nullable
+    @Override
+    public View onCreateView(@NonNull final LayoutInflater inflater,
+                             @Nullable final ViewGroup container,
+                             @Nullable final Bundle savedInstanceState) {
+        return createPage();
+    }
+
+    /**
+     * @return the view that shows {@link #localItems} and {@link #status}
+     */
+    @NonNull
+    protected abstract View createPage();
 
     @Override
     public void onDestroy() {
@@ -75,109 +67,24 @@ public abstract class BaseLocalListFragment<I, N> extends BaseStateFragment<I>
                 .unregisterOnSharedPreferenceChangeListener(this);
     }
 
-    @Override
-    public void onResume() {
-        super.onResume();
-        if (updateFlags != 0) {
-            if ((updateFlags & LIST_MODE_UPDATE_FLAG) != 0) {
-                refreshItemViewMode();
-            }
-            updateFlags = 0;
-        }
-    }
-
-    /**
-     * Updates the item view mode based on user preference.
-     */
-    private void refreshItemViewMode() {
-        final ItemViewMode itemViewMode = getItemViewMode(requireContext());
-        itemsList.setLayoutManager((itemViewMode == ItemViewMode.GRID)
-                ? getGridLayoutManager() : getListLayoutManager());
-        itemListAdapter.setItemViewMode(itemViewMode);
-        itemListAdapter.notifyDataSetChanged();
-    }
-
     /*//////////////////////////////////////////////////////////////////////////
-    // Lifecycle - View
-    //////////////////////////////////////////////////////////////////////////*/
-
-    @Nullable
-    protected Supplier<View> getListHeaderSupplier() {
-        return null;
-    }
-
-    protected ViewBinding getListFooter() {
-        return PignateFooterBinding.inflate(activity.getLayoutInflater(), itemsList, false);
-    }
-
-    protected RecyclerView.LayoutManager getGridLayoutManager() {
-        final Resources resources = activity.getResources();
-        int width = resources.getDimensionPixelSize(R.dimen.video_item_grid_thumbnail_image_width);
-        width += (24 * resources.getDisplayMetrics().density);
-        final int spanCount = Math.floorDiv(resources.getDisplayMetrics().widthPixels, width);
-        final GridLayoutManager lm = new GridLayoutManager(activity, spanCount);
-        lm.setSpanSizeLookup(itemListAdapter.getSpanSizeLookup(spanCount));
-        return lm;
-    }
-
-    protected RecyclerView.LayoutManager getListLayoutManager() {
-        return new LinearLayoutManager(activity);
-    }
-
-    @Override
-    protected void initViews(final View rootView, final Bundle savedInstanceState) {
-        super.initViews(rootView, savedInstanceState);
-
-        itemListAdapter = new LocalItemListAdapter(activity);
-
-        itemsList = rootView.findViewById(R.id.items_list);
-        refreshItemViewMode();
-
-        final Supplier<View> listHeaderSupplier = getListHeaderSupplier();
-        if (listHeaderSupplier != null) {
-            itemListAdapter.setHeaderSupplier(listHeaderSupplier);
-        }
-        footerRootBinding = getListFooter();
-        itemListAdapter.setFooter(footerRootBinding.getRoot());
-
-        itemsList.setAdapter(itemListAdapter);
-    }
-
-    @Override
-    protected void initListeners() {
-        super.initListeners();
-    }
-
-    /*//////////////////////////////////////////////////////////////////////////
-    // Lifecycle - Menu
+    // What the page asks for
     //////////////////////////////////////////////////////////////////////////*/
 
     @Override
-    public void onCreateOptionsMenu(@NonNull final Menu menu,
-                                    @NonNull final MenuInflater inflater) {
-        super.onCreateOptionsMenu(menu, inflater);
-        if (DEBUG) {
-            Log.d(TAG, "onCreateOptionsMenu() called with: "
-                    + "menu = [" + menu + "], inflater = [" + inflater + "]");
-        }
-
-        final ActionBar supportActionBar = activity.getSupportActionBar();
-        if (supportActionBar == null) {
-            return;
-        }
-
-        supportActionBar.setDisplayShowTitleEnabled(true);
+    public void onBack() {
+        MainMenu.goBack(requireActivity());
     }
 
-    /*//////////////////////////////////////////////////////////////////////////
-    // Lifecycle - Destruction
-    //////////////////////////////////////////////////////////////////////////*/
-
     @Override
-    public void onDestroyView() {
-        super.onDestroyView();
-        itemsList = null;
-        itemListAdapter = null;
+    public boolean canGoBack() {
+        return !useAsFrontPage;
+    }
+
+    @NonNull
+    @Override
+    public List<Choice> menu() {
+        return MainMenu.choices(requireActivity());
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -191,39 +98,8 @@ public abstract class BaseLocalListFragment<I, N> extends BaseStateFragment<I>
     }
 
     @Override
-    public void showLoading() {
-        super.showLoading();
-        if (itemsList != null) {
-            animateHideRecyclerViewAllowingScrolling(itemsList);
-        }
-    }
-
-    @Override
-    public void hideLoading() {
-        super.hideLoading();
-        if (itemsList != null) {
-            animate(itemsList, true, 200);
-        }
-    }
-
-    @Override
-    public void showEmptyState() {
-        super.showEmptyState();
-        showListFooter(false);
-    }
-
-    @Deprecated(since = "Calling this method with `true` may cause crashes, see "
-            + "https://github.com/TeamNewPipe/NewPipe/pull/12996#pullrequestreview-3713317115")
-    @Override
     public void showListFooter(final boolean show) {
-        if (itemsList == null) {
-            return;
-        }
-        itemsList.post(() -> {
-            if (itemListAdapter != null) {
-                itemListAdapter.showFooter(show);
-            }
-        });
+        // everything is there at once
     }
 
     @Override
@@ -236,28 +112,19 @@ public abstract class BaseLocalListFragment<I, N> extends BaseStateFragment<I>
     //////////////////////////////////////////////////////////////////////////*/
 
     protected void resetFragment() {
-        if (itemListAdapter != null) {
-            itemListAdapter.clearStreamItemList();
-        }
     }
 
     @Override
     public void handleError() {
         super.handleError();
         resetFragment();
-
-        showListFooter(false);
-
-        if (itemsList != null) {
-            animateHideRecyclerViewAllowingScrolling(itemsList);
-        }
     }
 
     @Override
     public void onSharedPreferenceChanged(final SharedPreferences sharedPreferences,
                                           final String key) {
-        if (getString(R.string.list_view_mode_key).equals(key)) {
-            updateFlags |= LIST_MODE_UPDATE_FLAG;
+        if (isAdded() && getString(R.string.list_view_mode_key).equals(key)) {
+            localItems.setViewMode(getItemViewMode(requireContext()));
         }
     }
 }

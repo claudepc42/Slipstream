@@ -25,6 +25,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -51,7 +52,7 @@ fun IconTap(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     iconSize: Dp = 22.dp,
-    tint: Color = WindTunnel.Milk,
+    tint: Color = LocalContentColor.current,
     enabled: Boolean = true
 ) {
     Box(

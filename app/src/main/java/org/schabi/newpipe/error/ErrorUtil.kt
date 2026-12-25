@@ -121,6 +121,7 @@ class ErrorUtil {
                     context.getString(R.string.error_report_channel_id)
                 )
                     .setSmallIcon(R.drawable.ic_bug_report)
+                    .setColor(ContextCompat.getColor(context, R.color.wind_tunnel_deep))
                     .setContentTitle(context.getString(R.string.error_report_notification_title))
                     .setContentText(errorInfo.getMessage(context))
                     .setAutoCancel(true)

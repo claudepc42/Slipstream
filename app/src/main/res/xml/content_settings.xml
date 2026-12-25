@@ -134,7 +134,6 @@
         app:iconSpaceReserved="false" />
 
     <PreferenceCategory
-        android:layout="@layout/settings_category_header_layout"
         android:title="@string/settings_category_feed_title"
         app:singleLineTitle="false"
         app:iconSpaceReserved="false">

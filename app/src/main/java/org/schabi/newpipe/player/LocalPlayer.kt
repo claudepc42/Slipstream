@@ -43,21 +43,21 @@ internal class AudioTrack(val format: Format, val selected: Boolean, val overrid
  * @param key what the watch position, bookmarks and captions of this video are filed under
  */
 @Stable
-internal class LocalPlayer(private val context: Context, private val uri: Uri, private val key: String, scope: CoroutineScope) {
+internal class LocalPlayer(private val context: Context, private val uri: Uri, private val key: String, scope: CoroutineScope) : PlayerClock {
     private val prefs = PreferenceManager.getDefaultSharedPreferences(context)
     val exo: ExoPlayer = ExoPlayer.Builder(context).build()
 
     /** Playing, or about to as soon as it can. */
     private var wantsToPlay by mutableStateOf(false)
     val isPlaying: Boolean get() = if (isScrubbing) resumeAfterScrub else wantsToPlay
-    var durationMs by mutableLongStateOf(0L)
+    override var durationMs by mutableLongStateOf(0L)
         private set
     private var playedMs by mutableLongStateOf(0L)
 
     /** Where the finger holds the timeline. */
     private var scrubbedMs by mutableStateOf<Long?>(null)
     val isScrubbing: Boolean get() = scrubbedMs != null
-    val positionMs: Long get() = scrubbedMs ?: playedMs
+    override val positionMs: Long get() = scrubbedMs ?: playedMs
 
     var speed by mutableFloatStateOf(1f)
         private set
@@ -74,6 +74,7 @@ internal class LocalPlayer(private val context: Context, private val uri: Uri, p
         private set
     var bookmarks by mutableStateOf(BookmarkHelper.getBookmarks(context, key))
         private set
+    override val marks: List<Long> get() = bookmarks
 
     var hasCaptions by mutableStateOf(SubtitleHelper.getSubtitleUri(context, key) != null)
         private set
@@ -127,12 +128,14 @@ internal class LocalPlayer(private val context: Context, private val uri: Uri, p
         load(captions = true, startMs = lastPosition())
 
         scope.launch {
-            var ticks = 0
+            var savedAt = SystemClock.elapsedRealtime()
             while (isActive) {
-                delay(TICK_MS)
+                delay(tickFor(durationMs))
                 if (!exo.isPlaying) continue
                 update()
-                if (++ticks % SAVE_EVERY_TICKS == 0) saveProgress()
+                if (SystemClock.elapsedRealtime() - savedAt < SAVE_EVERY_MS) continue
+                savedAt = SystemClock.elapsedRealtime()
+                saveProgress()
             }
         }
     }
@@ -197,7 +200,7 @@ internal class LocalPlayer(private val context: Context, private val uri: Uri, p
 
     fun play() = exo.play()
 
-    fun seekTo(ms: Long) = exo.seekTo(if (durationMs > 0) ms.coerceIn(0, durationMs) else ms.coerceAtLeast(0))
+    override fun seekTo(ms: Long) = exo.seekTo(if (durationMs > 0) ms.coerceIn(0, durationMs) else ms.coerceAtLeast(0))
 
     fun skip(ms: Long) = seekTo(exo.currentPosition + ms)
 
@@ -208,7 +211,7 @@ internal class LocalPlayer(private val context: Context, private val uri: Uri, p
     }
 
     /** Follows the finger. The picture keeps up as well as it can, the sound waits. */
-    fun scrubTo(ms: Long) {
+    override fun scrubTo(ms: Long) {
         if (!isScrubbing) {
             resumeAfterScrub = exo.playWhenReady && exo.playbackState != Player.STATE_ENDED
             exo.pause()
@@ -230,7 +233,7 @@ internal class LocalPlayer(private val context: Context, private val uri: Uri, p
         exo.seekTo(target)
     }
 
-    fun finishScrub(ms: Long = positionMs) {
+    override fun finishScrub(ms: Long) {
         if (!isScrubbing) return
         exo.setSeekParameters(SeekParameters.DEFAULT)
         seekTo(ms)
@@ -311,8 +314,7 @@ internal class LocalPlayer(private val context: Context, private val uri: Uri, p
 
     companion object {
         private const val TAG = "LocalPlayer"
-        private const val TICK_MS = 200L
-        private const val SAVE_EVERY_TICKS = 50
+        private const val SAVE_EVERY_MS = 10_000L
         private const val PREVIEW_MAY_TAKE_MS = 1500L
 
         private const val CAPTION_ALPHA = "cc_bg_alpha"
@@ -322,6 +324,9 @@ internal class LocalPlayer(private val context: Context, private val uri: Uri, p
         const val BACK_MS = 5_000L
         const val FORWARD_MS = 15_000L
         val SPEEDS = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+
+        /** Time between two looks at the position: often enough for the marker to glide in short videos too. */
+        fun tickFor(durationMs: Long): Long = if (durationMs > 0) (durationMs / 2000).coerceIn(16, 200) else 200
 
         /** "1", "1.25": as short as possible. */
         fun formatSpeed(speed: Float): String = if (speed % 1f == 0f) speed.toInt().toString() else String.format(Locale.getDefault(), "%.2f", speed).trimEnd('0')

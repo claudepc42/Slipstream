@@ -11,8 +11,9 @@
         android:layout_gravity="bottom|center_horizontal"
         android:layout_marginBottom="24dp"
         android:src="@drawable/ic_close"
+        app:tint="@color/wind_tunnel_ink"
         android:contentDescription="@string/close"
-        app:backgroundTint="@color/light_youtube_primary_color"
+        app:backgroundTint="@color/wind_tunnel_coral"
         app:borderWidth="0dp"
         app:fabSize="normal" />
 </FrameLayout>

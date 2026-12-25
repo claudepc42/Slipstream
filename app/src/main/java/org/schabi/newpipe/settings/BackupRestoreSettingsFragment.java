@@ -3,7 +3,6 @@ package org.schabi.newpipe.settings;
 import static org.schabi.newpipe.extractor.utils.Utils.isBlank;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -33,10 +32,12 @@ import org.schabi.newpipe.streams.io.NoFileManagerSafeGuard;
 import org.schabi.newpipe.streams.io.StoredFileHelper;
 import org.schabi.newpipe.util.NavigationHelper;
 import org.schabi.newpipe.util.ZipHelper;
+import org.schabi.newpipe.windtunnel.TunnelDialogs;
 
 import java.io.IOException;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -104,25 +105,18 @@ public class BackupRestoreSettingsFragment extends BasePreferenceFragment {
         // Resets all settings by deleting shared preference and restarting the app
         // A dialogue will pop up to confirm if user intends to reset all settings
         resetSettings.setOnPreferenceClickListener(preference -> {
-            // Show Alert Dialogue
-            final AlertDialog.Builder builder = new AlertDialog.Builder(getContext());
-            builder.setMessage(R.string.reset_all_settings);
-            builder.setCancelable(true);
-            builder.setPositiveButton(R.string.ok, (dialogInterface, i) -> {
-                // Deletes all shared preferences xml files.
-                final SharedPreferences sharedPreferences =
-                        PreferenceManager.getDefaultSharedPreferences(requireContext());
-                sharedPreferences.edit().clear().apply();
-                // Restarts the app
-                if (getActivity() == null) {
-                    return;
-                }
-                NavigationHelper.restartApp(getActivity());
-            });
-            builder.setNegativeButton(R.string.cancel, (dialogInterface, i) -> {
-            });
-            final AlertDialog alertDialog = builder.create();
-            alertDialog.show();
+            TunnelDialogs.ask(requireContext(), getString(R.string.reset_settings_title),
+                    getString(R.string.reset_all_settings), getString(R.string.ok), () -> {
+                        // Deletes all shared preferences xml files.
+                        final SharedPreferences sharedPreferences =
+                                PreferenceManager.getDefaultSharedPreferences(requireContext());
+                        sharedPreferences.edit().clear().apply();
+                        // Restarts the app
+                        if (getActivity() == null) {
+                            return;
+                        }
+                        NavigationHelper.restartApp(getActivity());
+                    });
             return true;
         });
 
@@ -162,13 +156,8 @@ public class BackupRestoreSettingsFragment extends BasePreferenceFragment {
             final StoredFileHelper file = new StoredFileHelper(
                     requireContext(), result.getData().getData(), ZIP_MIME_TYPE);
 
-            new androidx.appcompat.app.AlertDialog.Builder(requireActivity())
-                    .setMessage(R.string.override_current_data)
-                    .setPositiveButton(R.string.ok, (d, id) ->
-                            importDatabase(file, lastImportDataUri))
-                    .setNegativeButton(R.string.cancel, (d, id) ->
-                            d.cancel())
-                    .show();
+            TunnelDialogs.ask(requireActivity(), getString(R.string.override_current_data), null,
+                    getString(R.string.ok), () -> importDatabase(file, lastImportDataUri));
         }
     }
 
@@ -210,17 +199,9 @@ public class BackupRestoreSettingsFragment extends BasePreferenceFragment {
             // if settings file exist, ask if it should be imported.
             final boolean hasJsonPrefs = manager.exportHasJsonPrefs(file);
             if (hasJsonPrefs || manager.exportHasSerializedPrefs(file)) {
-                new androidx.appcompat.app.AlertDialog.Builder(requireContext())
-                        .setTitle(R.string.import_settings)
-                        .setMessage(hasJsonPrefs ? null : requireContext()
-                                .getString(R.string.import_settings_vulnerable_format))
-                        .setOnDismissListener(dialog -> finishImport(importDataUri))
-                        .setNegativeButton(R.string.cancel, (dialog, which) -> {
-                            dialog.dismiss();
-                            finishImport(importDataUri);
-                        })
-                        .setPositiveButton(R.string.ok, (dialog, which) -> {
-                            dialog.dismiss();
+                TunnelDialogs.ask(requireActivity(), getString(R.string.import_settings),
+                        hasJsonPrefs ? null : getString(R.string.import_settings_vulnerable_format),
+                        getString(R.string.ok), () -> {
                             final Context context = requireContext();
                             final SharedPreferences prefs = PreferenceManager
                                     .getDefaultSharedPreferences(context);
@@ -230,14 +211,12 @@ public class BackupRestoreSettingsFragment extends BasePreferenceFragment {
                                 } else {
                                     manager.loadSerializedPrefs(file, prefs);
                                 }
+                                cleanImport(context, prefs);
                             } catch (IOException | ClassNotFoundException | JsonParserException e) {
                                 createErrorNotification(e, "Importing preferences");
-                                return;
                             }
-                            cleanImport(context, prefs);
                             finishImport(importDataUri);
-                        })
-                        .show();
+                        }, List.of(), () -> finishImport(importDataUri));
             } else {
                 finishImport(importDataUri);
             }

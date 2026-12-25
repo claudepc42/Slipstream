@@ -4,13 +4,14 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import org.schabi.newpipe.R
 import org.schabi.newpipe.RouterActivity
-import org.schabi.newpipe.util.ThemeHelper
+import org.schabi.newpipe.windtunnel.Choice
+import org.schabi.newpipe.windtunnel.TunnelDialogs
+import org.schabi.newpipe.windtunnel.WindTunnelIcons
 
 class QrScanActivity : AppCompatActivity() {
 
@@ -53,7 +54,8 @@ class QrScanActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        ThemeHelper.setTheme(this)
+        // there is nothing to see of this activity itself
+        setTheme(R.style.WindTunnelRouterTheme)
         super.onCreate(savedInstanceState)
         val options = ScanOptions().apply {
             setPrompt(getString(R.string.qr_scan_prompt))
@@ -75,12 +77,10 @@ class QrScanActivity : AppCompatActivity() {
     }
 
     private fun showPresetChooser(url: String, presets: List<QrPreset>) {
-        val labels = presets.map { "${it.name} (${it.describe()})" }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle(R.string.qr_choose_preset)
-            .setItems(labels) { _, which -> routeToDownload(url, presets[which]) }
-            .setOnCancelListener { finish() }
-            .show()
+        val choices = presets.map { preset ->
+            Choice("${preset.name} (${preset.describe()})", if (preset.audio) WindTunnelIcons.Sound else WindTunnelIcons.Film) { routeToDownload(url, preset) }
+        }
+        TunnelDialogs.choose(this, getString(R.string.qr_choose_preset), null, choices, ::finish)
     }
 
     /**

@@ -176,11 +176,10 @@ public final class SettingMigrations {
                 tabsManager.saveTabs(cleanedTabs);
                 // create an AlertDialog to inform the user about the change
                 MigrationManager.addMigrationInfo(uiContext ->
-                        MigrationManager.createMigrationInfoDialog(
+                        MigrationManager.showMigrationInfoDialog(
                                 uiContext,
                                 uiContext.getString(R.string.migration_info_6_7_title),
-                                uiContext.getString(R.string.migration_info_6_7_message))
-                                .show());
+                                uiContext.getString(R.string.migration_info_6_7_message)));
             }
         }
     };
@@ -212,11 +211,10 @@ public final class SettingMigrations {
             if (tabs.size() != cleanedTabs.size() || hasDefaultTrendingTab) {
                 // User is informed about the change
                 MigrationManager.addMigrationInfo(uiContext ->
-                        MigrationManager.createMigrationInfoDialog(
+                        MigrationManager.showMigrationInfoDialog(
                                         uiContext,
                                         uiContext.getString(R.string.migration_info_7_8_title),
-                                        uiContext.getString(R.string.migration_info_7_8_message))
-                                .show());
+                                        uiContext.getString(R.string.migration_info_7_8_message)));
             }
         }
     };

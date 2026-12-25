@@ -6,7 +6,6 @@ import static org.schabi.newpipe.extractor.StreamingService.ServiceInfo.MediaCap
 import android.annotation.SuppressLint;
 import android.app.IntentService;
 import android.content.Context;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -14,25 +13,16 @@ import android.os.Build;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.ContextThemeWrapper;
-import android.view.LayoutInflater;
-import android.view.View;
-import android.view.ViewGroup;
 import android.view.WindowManager;
-import android.widget.Button;
-import android.widget.RadioButton;
-import android.widget.RadioGroup;
 import android.widget.Toast;
 
-import androidx.annotation.DrawableRes;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.StringRes;
-import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.appcompat.content.res.AppCompatResources;
+import androidx.compose.ui.graphics.vector.ImageVector;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.ServiceCompat;
-import androidx.core.math.MathUtils;
 import androidx.fragment.app.DialogFragment;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentManager;
@@ -45,8 +35,6 @@ import com.evernote.android.state.State;
 import com.livefront.bridge.Bridge;
 
 import org.schabi.newpipe.database.stream.model.StreamEntity;
-import org.schabi.newpipe.databinding.ListRadioIconItemBinding;
-import org.schabi.newpipe.databinding.SingleChoiceDialogViewBinding;
 import org.schabi.newpipe.download.DownloadDialog;
 import org.schabi.newpipe.download.LoadingDialog;
 import org.schabi.newpipe.error.ErrorInfo;
@@ -62,6 +50,7 @@ import org.schabi.newpipe.extractor.exceptions.ExtractionException;
 import org.schabi.newpipe.extractor.linkhandler.ListLinkHandler;
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
+import org.schabi.newpipe.fragments.PageError;
 import org.schabi.newpipe.local.dialog.PlaylistDialog;
 import org.schabi.newpipe.player.PlayerType;
 import org.schabi.newpipe.player.helper.PlayerHelper;
@@ -72,14 +61,13 @@ import org.schabi.newpipe.player.playqueue.PlaylistPlayQueue;
 import org.schabi.newpipe.player.playqueue.SinglePlayQueue;
 import org.schabi.newpipe.util.ChannelTabHelper;
 import org.schabi.newpipe.util.Constants;
-import org.schabi.newpipe.util.DeviceUtils;
 import org.schabi.newpipe.util.ExtractorHelper;
 import org.schabi.newpipe.util.NavigationHelper;
 import org.schabi.newpipe.util.PermissionHelper;
-import org.schabi.newpipe.util.ThemeHelper;
 import org.schabi.newpipe.util.external_communication.ShareUtils;
 import org.schabi.newpipe.util.urlfinder.UrlFinder;
-import org.schabi.newpipe.views.FocusOverlayView;
+import org.schabi.newpipe.windtunnel.TunnelDialogs;
+import org.schabi.newpipe.windtunnel.WindTunnelIcons;
 
 import java.io.Serializable;
 import java.lang.ref.Reference;
@@ -89,6 +77,9 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
+
+import kotlin.Unit;
 
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.core.Observable;
@@ -111,21 +102,15 @@ public class RouterActivity extends AppCompatActivity {
     protected int currentServiceId = -1;
     @State
     protected LinkType currentLinkType;
-    @State
-    protected int selectedRadioPosition = -1;
-    protected int selectedPreviously = -1;
     protected String currentUrl;
     private StreamingService currentService;
     private boolean selectionIsDownload = false;
     private boolean selectionIsAddToPlaylist = false;
-    private AlertDialog alertDialogChoice = null;
     private FragmentManager.FragmentLifecycleCallbacks dismissListener = null;
 
     @Override
     protected void onCreate(final Bundle savedInstanceState) {
-        ThemeHelper.setDayNightMode(this);
-        setTheme(ThemeHelper.isLightThemeSelected(this)
-                ? R.style.RouterActivityThemeLight : R.style.RouterActivityThemeDark);
+        setTheme(R.style.WindTunnelRouterTheme);
 
         // Pass-through touch events to background activities
         // so that our transparent window won't lock UI in the mean time
@@ -176,15 +161,6 @@ public class RouterActivity extends AppCompatActivity {
                 handleText();
                 finish();
             }
-        }
-    }
-
-    @Override
-    protected void onStop() {
-        super.onStop();
-        // we need to dismiss the dialog before leaving the activity or we get leaks
-        if (alertDialogChoice != null) {
-            alertDialogChoice.dismiss();
         }
     }
 
@@ -286,18 +262,17 @@ public class RouterActivity extends AppCompatActivity {
     }
 
     protected void showUnsupportedUrlDialog(final String url) {
-        final Context context = getThemeWrapperContext();
-        new AlertDialog.Builder(context)
-                .setTitle(R.string.unsupported_url)
-                .setMessage(R.string.unsupported_url_dialog_message)
-                .setIcon(R.drawable.ic_share)
-                .setPositiveButton(R.string.open_in_browser,
-                        (dialog, which) -> ShareUtils.openUrlInBrowser(this, url))
-                .setNegativeButton(R.string.share,
-                        (dialog, which) -> ShareUtils.shareText(this, "", url)) // no subject
-                .setNeutralButton(R.string.cancel, null)
-                .setOnDismissListener(dialog -> finish())
-                .show();
+        TunnelDialogs.ask(this, getString(R.string.unsupported_url),
+                getString(R.string.unsupported_url_dialog_message),
+                getString(R.string.open_in_browser), () -> {
+                    ShareUtils.openUrlInBrowser(this, url);
+                    finish();
+                }, List.of(new org.schabi.newpipe.windtunnel.Choice(getString(R.string.share),
+                        null, false, () -> {
+                    ShareUtils.shareText(this, "", url); // no subject
+                    finish();
+                    return Unit.INSTANCE;
+                })), this::finish);
     }
 
     protected void onSuccess() {
@@ -424,118 +399,45 @@ public class RouterActivity extends AppCompatActivity {
 
     private void showDialog(final List<AdapterChoiceItem> choices) {
         final SharedPreferences preferences = PreferenceManager.getDefaultSharedPreferences(this);
+        final String lastSelected = preferences.getString(
+                getString(R.string.preferred_open_action_last_selected_key), null);
 
-        final Context themeWrapperContext = getThemeWrapperContext();
-        final LayoutInflater layoutInflater = LayoutInflater.from(themeWrapperContext);
-
-        final SingleChoiceDialogViewBinding binding =
-                SingleChoiceDialogViewBinding.inflate(layoutInflater);
-        final RadioGroup radioGroup = binding.list;
-
-        final DialogInterface.OnClickListener dialogButtonsClickListener = (dialog, which) -> {
-            final int indexOfChild = radioGroup.indexOfChild(
-                    radioGroup.findViewById(radioGroup.getCheckedRadioButtonId()));
-            final AdapterChoiceItem choice = choices.get(indexOfChild);
-
-            handleChoice(choice.key);
-
-            // open future streams always like this one, because "always" button was used by user
-            if (which == DialogInterface.BUTTON_POSITIVE) {
-                preferences.edit()
-                        .putString(getString(R.string.preferred_open_action_key), choice.key)
-                        .apply();
-            }
-        };
-
-        alertDialogChoice = new AlertDialog.Builder(themeWrapperContext)
-                .setTitle(R.string.preferred_open_action_share_menu_title)
-                .setView(binding.getRoot())
-                .setCancelable(true)
-                .setNegativeButton(R.string.just_once, dialogButtonsClickListener)
-                .setPositiveButton(R.string.always, dialogButtonsClickListener)
-                .setOnDismissListener(dialog -> {
+        TunnelDialogs.chooseOnceOrAlways(this,
+                getString(R.string.preferred_open_action_share_menu_title),
+                choices.stream()
+                        .map(item -> new org.schabi.newpipe.windtunnel.Choice(item.description,
+                                item.icon, item.key.equals(lastSelected), () -> Unit.INSTANCE))
+                        .collect(Collectors.toList()),
+                getString(R.string.always),
+                (index, always) -> {
+                    final String key = choices.get(index).key;
+                    handleChoice(key);
+                    if (always) {
+                        // open future streams always like this one
+                        preferences.edit()
+                                .putString(getString(R.string.preferred_open_action_key), key)
+                                .apply();
+                    }
                     if (!selectionIsDownload && !selectionIsAddToPlaylist) {
                         finish();
                     }
-                })
-                .create();
-
-        alertDialogChoice.setOnShowListener(dialog -> setDialogButtonsState(
-                alertDialogChoice, radioGroup.getCheckedRadioButtonId() != -1));
-
-        radioGroup.setOnCheckedChangeListener((group, checkedId) ->
-                setDialogButtonsState(alertDialogChoice, true));
-        final View.OnClickListener radioButtonsClickListener = v -> {
-            final int indexOfChild = radioGroup.indexOfChild(v);
-            if (indexOfChild == -1) {
-                return;
-            }
-
-            selectedPreviously = selectedRadioPosition;
-            selectedRadioPosition = indexOfChild;
-
-            if (selectedPreviously == selectedRadioPosition) {
-                handleChoice(choices.get(selectedRadioPosition).key);
-            }
-        };
-
-        int id = 12345;
-        for (final AdapterChoiceItem item : choices) {
-            final RadioButton radioButton = ListRadioIconItemBinding.inflate(layoutInflater)
-                    .getRoot();
-            radioButton.setText(item.description);
-            radioButton.setCompoundDrawablesRelativeWithIntrinsicBounds(
-                    AppCompatResources.getDrawable(themeWrapperContext, item.icon),
-                    null, null, null);
-            radioButton.setChecked(false);
-            radioButton.setId(id++);
-            radioButton.setLayoutParams(new RadioGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            radioButton.setOnClickListener(radioButtonsClickListener);
-            radioGroup.addView(radioButton);
-        }
-
-        if (selectedRadioPosition == -1) {
-            final String lastSelectedPlayer = preferences.getString(
-                    getString(R.string.preferred_open_action_last_selected_key), null);
-            if (!TextUtils.isEmpty(lastSelectedPlayer)) {
-                for (int i = 0; i < choices.size(); i++) {
-                    final AdapterChoiceItem c = choices.get(i);
-                    if (lastSelectedPlayer.equals(c.key)) {
-                        selectedRadioPosition = i;
-                        break;
-                    }
-                }
-            }
-        }
-
-        selectedRadioPosition = MathUtils.clamp(selectedRadioPosition, -1, choices.size() - 1);
-        if (selectedRadioPosition != -1) {
-            ((RadioButton) radioGroup.getChildAt(selectedRadioPosition)).setChecked(true);
-        }
-        selectedPreviously = selectedRadioPosition;
-
-        alertDialogChoice.show();
-
-        if (DeviceUtils.isTv(this)) {
-            FocusOverlayView.setupFocusObserver(alertDialogChoice);
-        }
+                }, this::finish);
     }
 
     private List<AdapterChoiceItem> getChoicesForService(final StreamingService service,
                                                          final LinkType linkType) {
         final AdapterChoiceItem showInfo = new AdapterChoiceItem(
                 getString(R.string.show_info_key), getString(R.string.show_info),
-                R.drawable.ic_info_outline);
+                WindTunnelIcons.INSTANCE.getInfo());
         final AdapterChoiceItem videoPlayer = new AdapterChoiceItem(
                 getString(R.string.video_player_key), getString(R.string.video_player),
-                R.drawable.ic_play_arrow);
+                WindTunnelIcons.INSTANCE.getPlay());
         final AdapterChoiceItem backgroundPlayer = new AdapterChoiceItem(
                 getString(R.string.background_player_key), getString(R.string.background_player),
-                R.drawable.ic_headset);
+                WindTunnelIcons.INSTANCE.getSound());
         final AdapterChoiceItem popupPlayer = new AdapterChoiceItem(
                 getString(R.string.popup_player_key), getString(R.string.popup_player),
-                R.drawable.ic_picture_in_picture);
+                WindTunnelIcons.INSTANCE.getPopOut());
 
         final List<AdapterChoiceItem> returnedItems = new ArrayList<>();
         returnedItems.add(showInfo); // Always present
@@ -556,7 +458,7 @@ public class RouterActivity extends AppCompatActivity {
             // while the item is extracted, it will automatically fall back to background player.
             if (PlayerHolder.getInstance().getQueueSize() > 0) {
                 returnedItems.add(new AdapterChoiceItem(getString(R.string.enqueue_key),
-                        getString(R.string.enqueue_stream), R.drawable.ic_add));
+                        getString(R.string.enqueue_stream), WindTunnelIcons.INSTANCE.getAdd()));
             }
 
             if (linkType == LinkType.STREAM) {
@@ -564,13 +466,13 @@ public class RouterActivity extends AppCompatActivity {
                 // (till playlist downloading is not supported )
                 returnedItems.add(new AdapterChoiceItem(getString(R.string.download_key),
                         getString(R.string.download),
-                        R.drawable.ic_file_download));
+                        WindTunnelIcons.INSTANCE.getDownload()));
 
                 // Add to playlist is not necessary for CHANNEL and PLAYLIST linkType
                 // since those can not be added to a playlist
                 returnedItems.add(new AdapterChoiceItem(getString(R.string.add_to_playlist_key),
                         getString(R.string.add_to_playlist),
-                        R.drawable.ic_playlist_add));
+                        WindTunnelIcons.INSTANCE.getPlaylist()));
             }
         } else {
             // LinkType.NONE is never present because it's filtered out before
@@ -595,19 +497,7 @@ public class RouterActivity extends AppCompatActivity {
     }
 
     protected Context getThemeWrapperContext() {
-        return new ContextThemeWrapper(this, ThemeHelper.isLightThemeSelected(this)
-                ? R.style.LightTheme : R.style.DarkTheme);
-    }
-
-    private void setDialogButtonsState(final AlertDialog dialog, final boolean state) {
-        final Button negativeButton = dialog.getButton(DialogInterface.BUTTON_NEGATIVE);
-        final Button positiveButton = dialog.getButton(DialogInterface.BUTTON_POSITIVE);
-        if (negativeButton == null || positiveButton == null) {
-            return;
-        }
-
-        negativeButton.setEnabled(state);
-        positiveButton.setEnabled(state);
+        return new ContextThemeWrapper(this, R.style.WindTunnelTheme);
     }
 
     private void handleText() {
@@ -862,7 +752,10 @@ public class RouterActivity extends AppCompatActivity {
                         }
                         ), throwable -> runOnVisible(ctx -> {
                         dismissLoadingDialog(ctx);
-                        ((RouterActivity) ctx).showUnsupportedUrlDialog(currentUrl);
+                        // the address was understood, it is the video that could not be loaded
+                        PageError.ask(ctx, new ErrorInfo(throwable, UserAction.REQUESTED_STREAM,
+                                "Loading " + currentUrl, currentServiceId, currentUrl),
+                                ((RouterActivity) ctx)::openDownloadDialog);
                     })));
         }
 
@@ -943,10 +836,9 @@ public class RouterActivity extends AppCompatActivity {
     private static class AdapterChoiceItem {
         final String description;
         final String key;
-        @DrawableRes
-        final int icon;
+        final ImageVector icon;
 
-        AdapterChoiceItem(final String key, final String description, final int icon) {
+        AdapterChoiceItem(final String key, final String description, final ImageVector icon) {
             this.key = key;
             this.description = description;
             this.icon = icon;
@@ -1104,7 +996,7 @@ public class RouterActivity extends AppCompatActivity {
         private NotificationCompat.Builder createNotification() {
             return new NotificationCompat.Builder(this, getString(R.string.notification_channel_id))
                     .setOngoing(true)
-                    .setSmallIcon(R.drawable.ic_newpipe_triangle_white)
+                    .setSmallIcon(R.drawable.ic_slipstream)
                     .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                     .setContentTitle(
                             getString(R.string.preferred_player_fetcher_notification_title))

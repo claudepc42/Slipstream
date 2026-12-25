@@ -1,39 +1,26 @@
 package org.schabi.newpipe.fragments.list.channel;
 
-import static org.schabi.newpipe.ktx.TextViewUtils.animateTextColor;
-import static org.schabi.newpipe.ktx.ViewUtils.animate;
-import static org.schabi.newpipe.ktx.ViewUtils.animateBackgroundColor;
-
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.graphics.Color;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.util.Log;
-import android.util.TypedValue;
 import android.view.LayoutInflater;
-import android.view.Menu;
-import android.view.MenuInflater;
-import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.core.content.ContextCompat;
-import androidx.core.graphics.ColorUtils;
-import androidx.core.view.MenuProvider;
 import androidx.preference.PreferenceManager;
+import androidx.viewpager.widget.ViewPager;
 
 import com.evernote.android.state.State;
 import com.google.android.material.snackbar.Snackbar;
-import com.google.android.material.tabs.TabLayout;
-import com.jakewharton.rxbinding4.view.RxView;
 
+import org.schabi.newpipe.MainMenu;
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.database.subscription.NotificationMode;
 import org.schabi.newpipe.database.subscription.SubscriptionEntity;
-import org.schabi.newpipe.databinding.FragmentChannelBinding;
 import org.schabi.newpipe.error.ErrorInfo;
 import org.schabi.newpipe.error.ErrorUtil;
 import org.schabi.newpipe.error.UserAction;
@@ -42,7 +29,7 @@ import org.schabi.newpipe.extractor.exceptions.ContentNotSupportedException;
 import org.schabi.newpipe.extractor.linkhandler.ListLinkHandler;
 import org.schabi.newpipe.fragments.BaseStateFragment;
 import org.schabi.newpipe.fragments.detail.TabAdapter;
-import org.schabi.newpipe.ktx.AnimationType;
+import org.schabi.newpipe.info_list.InfoEntries;
 import org.schabi.newpipe.local.feed.notifications.NotificationHelper;
 import org.schabi.newpipe.local.subscription.SubscriptionManager;
 import org.schabi.newpipe.util.ChannelTabHelper;
@@ -51,16 +38,21 @@ import org.schabi.newpipe.util.ExtractorHelper;
 import org.schabi.newpipe.util.Localization;
 import org.schabi.newpipe.util.NavigationHelper;
 import org.schabi.newpipe.util.StateSaver;
-import org.schabi.newpipe.util.ThemeHelper;
 import org.schabi.newpipe.util.external_communication.ShareUtils;
-import org.schabi.newpipe.util.image.CoilHelper;
 import org.schabi.newpipe.util.image.ImageStrategy;
+import org.schabi.newpipe.windtunnel.Choice;
+import org.schabi.newpipe.windtunnel.TabbedPage;
+import org.schabi.newpipe.windtunnel.TabbedPageKt;
+import org.schabi.newpipe.windtunnel.TabbedPageState;
+import org.schabi.newpipe.windtunnel.WindTunnelIcons;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Queue;
 import java.util.concurrent.TimeUnit;
 
-import coil3.util.CoilUtils;
+import kotlin.Unit;
+
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.core.Observable;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
@@ -69,9 +61,10 @@ import io.reactivex.rxjava3.functions.Action;
 import io.reactivex.rxjava3.functions.Consumer;
 import io.reactivex.rxjava3.functions.Function;
 import io.reactivex.rxjava3.schedulers.Schedulers;
+import io.reactivex.rxjava3.subjects.PublishSubject;
 
 public class ChannelFragment extends BaseStateFragment<ChannelInfo>
-        implements StateSaver.WriteRead {
+        implements StateSaver.WriteRead, ChannelEvents, TabbedPage {
 
     private static final int BUTTON_DEBOUNCE_INTERVAL = 100;
 
@@ -91,16 +84,19 @@ public class ChannelFragment extends BaseStateFragment<ChannelInfo>
     private boolean channelContentNotSupported = false;
 
     /*//////////////////////////////////////////////////////////////////////////
-    // Views
+    // What the page shows
     //////////////////////////////////////////////////////////////////////////*/
 
-    private FragmentChannelBinding binding;
+    private final ChannelPageState page = new ChannelPageState();
+    private final TabbedPageState tabs = new TabbedPageState();
+    @Nullable
+    private ViewPager pager;
     private TabAdapter tabAdapter;
 
-    private MenuItem menuRssButton;
-    private MenuItem menuNotifyButton;
+    @Nullable
     private SubscriptionEntity channelSubscription;
-    private MenuProvider menuProvider;
+    /** What a touch of the subscribe button does; depends on whether there is a subscription. */
+    private final PublishSubject<Object> subscribeClicks = PublishSubject.create();
 
     public static ChannelFragment getInstance(final int serviceId, final String url,
                                               final String name) {
@@ -130,64 +126,10 @@ public class ChannelFragment extends BaseStateFragment<ChannelInfo>
     public View onCreateView(@NonNull final LayoutInflater inflater,
                              @Nullable final ViewGroup container,
                              @Nullable final Bundle savedInstanceState) {
-        binding = FragmentChannelBinding.inflate(inflater, container, false);
-        return binding.getRoot();
-    }
-
-    @Override
-    public void onViewCreated(@NonNull final View rootView, final Bundle savedInstanceState) {
-        super.onViewCreated(rootView, savedInstanceState);
-            menuProvider = new MenuProvider() {
-                @Override
-                public void onCreateMenu(@NonNull final Menu menu,
-                                         @NonNull final MenuInflater inflater) {
-                    inflater.inflate(R.menu.menu_channel, menu);
-
-                    if (DEBUG) {
-                        Log.d(TAG, "onCreateOptionsMenu() called with: "
-                                + "menu = [" + menu + "], inflater = [" + inflater + "]");
-                    }
-
-                }
-
-                @Override
-                public void onPrepareMenu(@NonNull final Menu menu) {
-                    menuRssButton = menu.findItem(R.id.menu_item_rss);
-                    menuNotifyButton = menu.findItem(R.id.menu_item_notify);
-                    updateRssButton();
-                    updateNotifyButton(channelSubscription);
-                }
-
-                @Override
-                public boolean onMenuItemSelected(@NonNull final MenuItem item) {
-                    final int itemId = item.getItemId();
-                    if (itemId == R.id.menu_item_notify) {
-                        final boolean value = !item.isChecked();
-                        item.setEnabled(false);
-                        setNotify(value);
-                    } else if (itemId == R.id.action_settings) {
-                        NavigationHelper.openSettings(requireContext());
-                    } else if (itemId == R.id.menu_item_rss) {
-                        if (currentInfo != null) {
-                            ShareUtils.openUrlInApp(requireContext(), currentInfo.getFeedUrl());
-                        }
-                    } else if (itemId == R.id.menu_item_openInBrowser) {
-                        if (currentInfo != null) {
-                            ShareUtils.openUrlInBrowser(requireContext(),
-                                    currentInfo.getOriginalUrl());
-                        }
-                    } else if (itemId == R.id.menu_item_share) {
-                        if (currentInfo != null) {
-                            ShareUtils.shareText(requireContext(), name,
-                                    currentInfo.getOriginalUrl(), currentInfo.getAvatars());
-                        }
-                    } else {
-                        return false;
-                    }
-                    return true;
-                }
-            };
-            activity.addMenuProvider(menuProvider);
+        final ChannelView view = new ChannelView(requireContext(), page, tabs, status, this,
+                !useAsFrontPage, TabbedPageKt.surroundingTabs(this));
+        pager = view.getPager();
+        return view;
     }
 
     @Override // called from onViewCreated in BaseFragment.onViewCreated
@@ -195,44 +137,101 @@ public class ChannelFragment extends BaseStateFragment<ChannelInfo>
         super.initViews(rootView, savedInstanceState);
 
         tabAdapter = new TabAdapter(getChildFragmentManager());
-        binding.viewPager.setAdapter(tabAdapter);
-        binding.tabLayout.setupWithViewPager(binding.viewPager);
+        pager.setAdapter(tabAdapter);
+        pager.addOnPageChangeListener(new ViewPager.SimpleOnPageChangeListener() {
+            @Override
+            public void onPageSelected(final int position) {
+                showTab(position);
+            }
+        });
+        tabs.setOnPick(position -> {
+            if (pager != null) {
+                pager.setCurrentItem(position);
+            }
+        });
 
         setTitle(name);
-        binding.channelTitleView.setText(name);
-        if (!ImageStrategy.shouldLoadImages()) {
-            // do not waste space for the banner if it is not going to be loaded
-            binding.channelBannerImage.setImageDrawable(null);
+        page.setName(name);
+    }
+
+    @NonNull
+    @Override
+    public TabbedPageState getTabs() {
+        return tabs;
+    }
+
+    private void showTab(final int position) {
+        lastTab = position;
+        tabs.setSelected(position);
+        tabs.setCurrent(position < tabAdapter.getCount() ? tabAdapter.getItem(position) : null);
+    }
+
+    /*//////////////////////////////////////////////////////////////////////////
+    // What the page asks for
+    //////////////////////////////////////////////////////////////////////////*/
+
+    @Override
+    public void onBack() {
+        MainMenu.goBack(requireActivity());
+    }
+
+    @NonNull
+    @Override
+    public List<Choice> menu() {
+        final List<Choice> choices = new ArrayList<>();
+        if (currentInfo != null) {
+            choices.add(new Choice(getString(R.string.share), WindTunnelIcons.INSTANCE.getShare(),
+                    false, () -> {
+                ShareUtils.shareText(requireContext(), name, currentInfo.getOriginalUrl(),
+                        currentInfo.getAvatars());
+                return Unit.INSTANCE;
+            }));
+            choices.add(new Choice(getString(R.string.open_in_browser),
+                    WindTunnelIcons.INSTANCE.getExternal(), false, () -> {
+                ShareUtils.openUrlInBrowser(requireContext(), currentInfo.getOriginalUrl());
+                return Unit.INSTANCE;
+            }));
+            if (!TextUtils.isEmpty(currentInfo.getFeedUrl())) {
+                choices.add(new Choice(getString(R.string.rss_button_title),
+                        WindTunnelIcons.INSTANCE.getFeed(), false, () -> {
+                    ShareUtils.openUrlInApp(requireContext(), currentInfo.getFeedUrl());
+                    return Unit.INSTANCE;
+                }));
+            }
+        }
+        choices.addAll(MainMenu.choices(requireActivity()));
+        return choices;
+    }
+
+    @Override
+    public void onSubscribe() {
+        subscribeClicks.onNext(this);
+    }
+
+    @Override
+    public void onNotify() {
+        if (channelSubscription != null) {
+            setNotify(channelSubscription.getNotificationMode() != NotificationMode.ENABLED);
         }
     }
 
     @Override
-    protected void initListeners() {
-        super.initListeners();
-
-        final View.OnClickListener openSubChannel = v -> {
-            if (!TextUtils.isEmpty(currentInfo.getParentChannelUrl())) {
-                try {
-                    NavigationHelper.openChannelFragment(getFM(), currentInfo.getServiceId(),
-                            currentInfo.getParentChannelUrl(),
-                            currentInfo.getParentChannelName());
-                } catch (final Exception e) {
-                    ErrorUtil.showUiErrorSnackbar(this, "Opening channel fragment", e);
-                }
-            } else if (DEBUG) {
-                Log.i(TAG, "Can't open parent channel because we got no channel URL");
-            }
-        };
-        binding.subChannelAvatarView.setOnClickListener(openSubChannel);
-        binding.subChannelTitleView.setOnClickListener(openSubChannel);
+    public void onParent() {
+        if (currentInfo == null || TextUtils.isEmpty(currentInfo.getParentChannelUrl())) {
+            return;
+        }
+        try {
+            NavigationHelper.openChannelFragment(getFM(), currentInfo.getServiceId(),
+                    currentInfo.getParentChannelUrl(), currentInfo.getParentChannelName());
+        } catch (final Exception e) {
+            ErrorUtil.showUiErrorSnackbar(this, "Opening channel fragment", e);
+        }
     }
 
     @Override
     public void onDestroyView() {
         super.onDestroyView();
-        if (menuProvider != null) {
-            activity.removeMenuProvider(menuProvider);
-        }
+        pager = null;
     }
 
     @Override
@@ -242,8 +241,6 @@ public class ChannelFragment extends BaseStateFragment<ChannelInfo>
             currentWorker.dispose();
         }
         disposables.clear();
-        binding = null;
-        menuProvider = null;
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -252,7 +249,7 @@ public class ChannelFragment extends BaseStateFragment<ChannelInfo>
 
     private void monitorSubscription(final ChannelInfo info) {
         final Consumer<Throwable> onError = (final Throwable throwable) -> {
-            animate(binding.channelSubscribeButton, false, 100);
+            page.setSubscribed(null);
             showSnackBarError(new ErrorInfo(throwable, UserAction.SUBSCRIPTION_GET,
                     "Get subscription status", currentInfo));
         };
@@ -270,7 +267,7 @@ public class ChannelFragment extends BaseStateFragment<ChannelInfo>
                 .map(List::isEmpty)
                 .distinctUntilChanged()
                 .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(isEmpty -> updateSubscribeButton(!isEmpty), onError));
+                .subscribe(isEmpty -> page.setSubscribed(!isEmpty), onError));
 
         disposables.add(observable
                 .map(List::isEmpty)
@@ -331,8 +328,7 @@ public class ChannelFragment extends BaseStateFragment<ChannelInfo>
                         "Changing subscription for " + currentInfo.getUrl(), currentInfo));
 
         /* Emit clicks from main thread unto io thread */
-        return RxView.clicks(binding.channelSubscribeButton)
-                .subscribeOn(AndroidSchedulers.mainThread())
+        return subscribeClicks
                 .observeOn(Schedulers.io())
                 .debounce(BUTTON_DEBOUNCE_INTERVAL, TimeUnit.MILLISECONDS) // Ignore rapid clicks
                 .map(action)
@@ -375,62 +371,10 @@ public class ChannelFragment extends BaseStateFragment<ChannelInfo>
         };
     }
 
-    private void updateSubscribeButton(final boolean isSubscribed) {
-        if (DEBUG) {
-            Log.d(TAG, "updateSubscribeButton() called with: "
-                    + "isSubscribed = [" + isSubscribed + "]");
-        }
-
-        final boolean isButtonVisible = binding.channelSubscribeButton.getVisibility()
-                == View.VISIBLE;
-        final int backgroundDuration = isButtonVisible ? 300 : 0;
-        final int textDuration = isButtonVisible ? 200 : 0;
-
-        final int subscribedBackground = ContextCompat
-                .getColor(activity, R.color.subscribed_background_color);
-        final int subscribedText = ContextCompat.getColor(activity, R.color.subscribed_text_color);
-        final int subscribeBackground = ColorUtils.blendARGB(ThemeHelper
-                .resolveColorFromAttr(activity, R.attr.colorPrimary), subscribedBackground, 0.35f);
-        final int subscribeText = ContextCompat.getColor(activity, R.color.subscribe_text_color);
-
-        if (isSubscribed) {
-            binding.channelSubscribeButton.setText(R.string.subscribed_button_title);
-            animateBackgroundColor(binding.channelSubscribeButton, backgroundDuration,
-                    subscribeBackground, subscribedBackground);
-            animateTextColor(binding.channelSubscribeButton, textDuration, subscribeText,
-                    subscribedText);
-        } else {
-            binding.channelSubscribeButton.setText(R.string.subscribe_button_title);
-            animateBackgroundColor(binding.channelSubscribeButton, backgroundDuration,
-                    subscribedBackground, subscribeBackground);
-            animateTextColor(binding.channelSubscribeButton, textDuration, subscribedText,
-                    subscribeText);
-        }
-
-        animate(binding.channelSubscribeButton, true, 100, AnimationType.LIGHT_SCALE_AND_ALPHA);
-    }
-
-    private void updateRssButton() {
-        if (menuRssButton == null || currentInfo == null) {
-            return;
-        }
-        menuRssButton.setVisible(!TextUtils.isEmpty(currentInfo.getFeedUrl()));
-    }
-
     private void updateNotifyButton(@Nullable final SubscriptionEntity subscription) {
-        if (menuNotifyButton == null) {
-            return;
-        }
-        if (subscription != null) {
-            menuNotifyButton.setEnabled(
-                    NotificationHelper.areNewStreamsNotificationsEnabled(requireContext())
-            );
-            menuNotifyButton.setChecked(
-                    subscription.getNotificationMode() == NotificationMode.ENABLED
-            );
-        }
-
-        menuNotifyButton.setVisible(subscription != null);
+        page.setNotified(subscription == null
+                || !NotificationHelper.areNewStreamsNotificationsEnabled(requireContext()) ? null
+                : subscription.getNotificationMode() == NotificationMode.ENABLED);
     }
 
     private void setNotify(final boolean isEnabled) {
@@ -450,10 +394,11 @@ public class ChannelFragment extends BaseStateFragment<ChannelInfo>
      * Show a snackbar with the option to enable notifications on new streams for this channel.
      */
     private void showNotifySnackbar() {
-        Snackbar.make(binding.getRoot(), R.string.you_successfully_subscribed, Snackbar.LENGTH_LONG)
-                .setAction(R.string.get_notified, v -> setNotify(true))
-                .setActionTextColor(Color.YELLOW)
-                .show();
+        if (getView() != null) {
+            Snackbar.make(getView(), R.string.you_successfully_subscribed, Snackbar.LENGTH_LONG)
+                    .setAction(R.string.get_notified, v -> setNotify(true))
+                    .show();
+        }
     }
 
 
@@ -490,17 +435,19 @@ public class ChannelFragment extends BaseStateFragment<ChannelInfo>
 
         tabAdapter.notifyDataSetUpdate();
 
+        final List<String> titles = new ArrayList<>();
         for (int i = 0; i < tabAdapter.getCount(); i++) {
-            binding.tabLayout.getTabAt(i).setText(tabAdapter.getItemTitle(i));
+            titles.add(tabAdapter.getItemTitle(i));
         }
+        tabs.setTitles(titles);
 
         // Restore previously selected tab
-        final TabLayout.Tab ltab = binding.tabLayout.getTabAt(lastTab);
-        if (ltab != null) {
-            binding.tabLayout.selectTab(ltab);
+        if (lastTab < titles.size()) {
+            final int tab = lastTab;
+            pager.setCurrentItem(tab, false);
+            showTab(tab);
         }
     }
-
 
     /*//////////////////////////////////////////////////////////////////////////
     // State Saving
@@ -514,7 +461,7 @@ public class ChannelFragment extends BaseStateFragment<ChannelInfo>
     @Override
     public void writeTo(final Queue<Object> objectsToSave) {
         objectsToSave.add(currentInfo);
-        objectsToSave.add(binding == null ? 0 : binding.tabLayout.getSelectedTabPosition());
+        objectsToSave.add(lastTab);
     }
 
     @Override
@@ -526,9 +473,7 @@ public class ChannelFragment extends BaseStateFragment<ChannelInfo>
     @Override
     public void onSaveInstanceState(final @NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
-        if (binding != null) {
-            outState.putInt("LastTab", binding.tabLayout.getSelectedTabPosition());
-        }
+        outState.putInt("LastTab", lastTab);
     }
 
     @Override
@@ -578,10 +523,8 @@ public class ChannelFragment extends BaseStateFragment<ChannelInfo>
     @Override
     public void showLoading() {
         super.showLoading();
-        CoilUtils.dispose(binding.channelAvatarView);
-        CoilUtils.dispose(binding.channelBannerImage);
-        CoilUtils.dispose(binding.subChannelAvatarView);
-        animate(binding.channelSubscribeButton, false, 100);
+        page.setSubscribed(null);
+        page.setUnsupported(false);
     }
 
     @Override
@@ -590,45 +533,23 @@ public class ChannelFragment extends BaseStateFragment<ChannelInfo>
         currentInfo = result;
         setInitialData(result.getServiceId(), result.getOriginalUrl(), result.getName());
 
-        if (ImageStrategy.shouldLoadImages() && !result.getBanners().isEmpty()) {
-            CoilHelper.INSTANCE.loadBanner(binding.channelBannerImage, result.getBanners());
-        } else {
-            // do not waste space for the banner, if the user disabled images or there is not one
-            binding.channelBannerImage.setImageDrawable(null);
-        }
-
-        CoilHelper.INSTANCE.loadAvatar(binding.channelAvatarView, result.getAvatars());
-        CoilHelper.INSTANCE.loadAvatar(binding.subChannelAvatarView,
-                result.getParentChannelAvatars());
-
-        binding.channelTitleView.setText(result.getName());
-        binding.channelSubscriberView.setVisibility(View.VISIBLE);
-        if (result.getSubscriberCount() >= 0) {
-            binding.channelSubscriberView.setText(Localization
-                    .shortSubscriberCount(activity, result.getSubscriberCount()));
-        } else {
-            binding.channelSubscriberView.setText(R.string.subscribers_count_not_available);
-        }
-
-        if (!TextUtils.isEmpty(currentInfo.getParentChannelName())) {
-            binding.subChannelTitleView.setText(String.format(
-                    getString(R.string.channel_created_by),
-                    currentInfo.getParentChannelName())
-            );
-            binding.subChannelTitleView.setVisibility(View.VISIBLE);
-            binding.subChannelAvatarView.setVisibility(View.VISIBLE);
-        }
-
-        updateRssButton();
+        page.setName(result.getName());
+        page.setPicture(InfoEntries.INSTANCE.largePictures(result.getAvatars()));
+        page.setSubscribers(result.getSubscriberCount() >= 0
+                ? Localization.shortSubscriberCount(activity, result.getSubscriberCount())
+                : getString(R.string.subscribers_count_not_available));
+        page.setParent(TextUtils.isEmpty(result.getParentChannelName()) ? ""
+                : getString(R.string.channel_created_by, result.getParentChannelName()));
+        page.setParentPicture(InfoEntries.INSTANCE.pictures(result.getParentChannelAvatars()));
 
         channelContentNotSupported = false;
         for (final Throwable throwable : result.getErrors()) {
             if (throwable instanceof ContentNotSupportedException) {
                 channelContentNotSupported = true;
-                showContentNotSupportedIfNeeded();
                 break;
             }
         }
+        page.setUnsupported(channelContentNotSupported);
 
         disposables.clear();
         if (subscribeButtonMonitor != null) {
@@ -638,17 +559,5 @@ public class ChannelFragment extends BaseStateFragment<ChannelInfo>
         updateTabs();
         updateSubscription(result);
         monitorSubscription(result);
-    }
-
-    private void showContentNotSupportedIfNeeded() {
-        // channelBinding might not be initialized when handleResult() is called
-        // (e.g. after rotating the screen, #6696)
-        if (!channelContentNotSupported || binding == null) {
-            return;
-        }
-
-        binding.errorContentNotSupported.setVisibility(View.VISIBLE);
-        binding.channelKaomoji.setText("(︶︹︺)");
-        binding.channelKaomoji.setTextSize(TypedValue.COMPLEX_UNIT_SP, 45f);
     }
 }

@@ -136,7 +136,7 @@ internal object DownloadSheets {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
         val bars = WindowCompat.getInsetsController(window, window.decorView)
         bars.isAppearanceLightStatusBars = false
-        bars.isAppearanceLightNavigationBars = false
+        bars.isAppearanceLightNavigationBars = WindTunnel.isLight
     }
 
     private fun host(dialog: DialogFragment, content: @Composable () -> Unit) = ComposeView(dialog.requireContext()).apply {
@@ -670,7 +670,7 @@ private fun DrawScope.drawFall(x: Float, lines: Int, chosen: Float) {
     }
 }
 
-private val FALL_COLORS = listOf(WindTunnel.Coral, WindTunnel.Saffron, WindTunnel.Coral, WindTunnel.Rose)
+private val FALL_COLORS get() = listOf(WindTunnel.Coral, WindTunnel.Saffron, WindTunnel.Coral, WindTunnel.Rose)
 
 @Composable
 private fun DownloadButton(state: DownloadSheetState, onClick: () -> Unit) {

@@ -2,36 +2,30 @@ package org.schabi.newpipe.fragments.list.videos;
 
 import android.content.SharedPreferences;
 import android.os.Bundle;
-import android.view.LayoutInflater;
-import android.view.Menu;
-import android.view.MenuInflater;
 import android.view.View;
-import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 import androidx.preference.PreferenceManager;
 
 import org.schabi.newpipe.R;
-import org.schabi.newpipe.databinding.RelatedItemsHeaderBinding;
 import org.schabi.newpipe.error.UserAction;
 import org.schabi.newpipe.extractor.InfoItem;
 import org.schabi.newpipe.extractor.ListExtractor;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
 import org.schabi.newpipe.extractor.stream.StreamInfoItem;
 import org.schabi.newpipe.fragments.list.BaseListInfoFragment;
-import org.schabi.newpipe.info_list.ItemViewMode;
+import org.schabi.newpipe.info_list.AutoplayState;
+import org.schabi.newpipe.info_list.InfoPages;
 import org.schabi.newpipe.info_list.dialog.InfoItemDialog;
-import org.schabi.newpipe.ktx.ViewUtils;
 
 import java.io.Serializable;
-import java.util.function.Supplier;
+
+import kotlin.Unit;
 
 import io.reactivex.rxjava3.core.Single;
 
-public class RelatedItemsFragment extends BaseListInfoFragment<InfoItem, RelatedItemsInfo>
-        implements SharedPreferences.OnSharedPreferenceChangeListener {
+public class RelatedItemsFragment extends BaseListInfoFragment<InfoItem, RelatedItemsInfo> {
     private static final String INFO_KEY = "related_info_key";
 
     private RelatedItemsInfo relatedItemsInfo;
@@ -40,7 +34,7 @@ public class RelatedItemsFragment extends BaseListInfoFragment<InfoItem, Related
     // Views
     //////////////////////////////////////////////////////////////////////////*/
 
-    private RelatedItemsHeaderBinding headerBinding;
+    private AutoplayState autoplay;
 
     public static RelatedItemsFragment getInstance(final StreamInfo info) {
         final RelatedItemsFragment instance = new RelatedItemsFragment();
@@ -56,37 +50,17 @@ public class RelatedItemsFragment extends BaseListInfoFragment<InfoItem, Related
     // LifeCycle
     //////////////////////////////////////////////////////////////////////////*/
 
+    @NonNull
     @Override
-    public View onCreateView(@NonNull final LayoutInflater inflater,
-                             @Nullable final ViewGroup container,
-                             @Nullable final Bundle savedInstanceState) {
-        return inflater.inflate(R.layout.fragment_related_items, container, false);
-    }
-
-    @Override
-    public void onDestroyView() {
-        headerBinding = null;
-        super.onDestroyView();
-    }
-
-    @Override
-    protected Supplier<View> getListHeaderSupplier() {
-        if (relatedItemsInfo == null || relatedItemsInfo.getRelatedItems() == null) {
-            return null;
-        }
-
-        headerBinding = RelatedItemsHeaderBinding
-                .inflate(activity.getLayoutInflater(), itemsList, false);
-
-        final SharedPreferences pref = PreferenceManager
+    protected View createPage() {
+        final SharedPreferences preferences = PreferenceManager
                 .getDefaultSharedPreferences(requireContext());
-        final boolean autoplay = pref.getBoolean(getString(R.string.auto_queue_key), false);
-        headerBinding.autoplaySwitch.setChecked(autoplay);
-        headerBinding.autoplaySwitch.setOnCheckedChangeListener((compoundButton, b) ->
-                PreferenceManager.getDefaultSharedPreferences(requireContext()).edit()
-                        .putBoolean(getString(R.string.auto_queue_key), b).apply());
-
-        return headerBinding::getRoot;
+        final String key = getString(R.string.auto_queue_key);
+        autoplay = new AutoplayState(preferences.getBoolean(key, false), on -> {
+            preferences.edit().putBoolean(key, on).apply();
+            return Unit.INSTANCE;
+        });
+        return InfoPages.related(this, infoItems, status, this, autoplay);
     }
 
     @Override
@@ -103,37 +77,12 @@ public class RelatedItemsFragment extends BaseListInfoFragment<InfoItem, Related
         return Single.fromCallable(() -> relatedItemsInfo);
     }
 
-    @Override
-    public void showLoading() {
-        super.showLoading();
-        if (headerBinding != null) {
-            headerBinding.getRoot().setVisibility(View.INVISIBLE);
-        }
-    }
-
-    @Override
-    public void handleResult(@NonNull final RelatedItemsInfo result) {
-        super.handleResult(result);
-
-        if (headerBinding != null) {
-            headerBinding.getRoot().setVisibility(View.VISIBLE);
-        }
-        ViewUtils.slideUp(requireView(), 120, 96, 0.06f);
-
-    }
-
     /*//////////////////////////////////////////////////////////////////////////
     // Utils
     //////////////////////////////////////////////////////////////////////////*/
 
     @Override
     public void setTitle(final String title) {
-        // Nothing to do - override parent
-    }
-
-    @Override
-    public void onCreateOptionsMenu(@NonNull final Menu menu,
-                                    @NonNull final MenuInflater inflater) {
         // Nothing to do - override parent
     }
 
@@ -162,19 +111,10 @@ public class RelatedItemsFragment extends BaseListInfoFragment<InfoItem, Related
     @Override
     public void onSharedPreferenceChanged(final SharedPreferences sharedPreferences,
                                           final String key) {
-        if (headerBinding != null && getString(R.string.auto_queue_key).equals(key)) {
-            headerBinding.autoplaySwitch.setChecked(sharedPreferences.getBoolean(key, false));
+        super.onSharedPreferenceChanged(sharedPreferences, key);
+        if (autoplay != null && isAdded() && getString(R.string.auto_queue_key).equals(key)) {
+            autoplay.setOn(sharedPreferences.getBoolean(key, false));
         }
-    }
-
-    @Override
-    protected ItemViewMode getItemViewMode() {
-        ItemViewMode mode = super.getItemViewMode();
-        // Only list mode is supported. Either List or card will be used.
-        if (mode != ItemViewMode.LIST && mode != ItemViewMode.CARD) {
-            mode = ItemViewMode.LIST;
-        }
-        return mode;
     }
 
     @Override

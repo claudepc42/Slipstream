@@ -3,4 +3,8 @@
     <!-- checksum algorithms, see us.shandian.giga.util.Utility -->
     <item name="md5" type="id" />
     <item name="sha1" type="id" />
+    <!-- root of pages drawn with Compose -->
+    <item name="compose_page" type="id" />
+    <item name="pager" type="id" />
+    <item name="view_pager" type="id" />
 </resources>

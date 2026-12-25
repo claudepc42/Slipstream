@@ -4,19 +4,15 @@ import android.util.Log
 import android.view.MotionEvent
 import android.view.View
 import android.view.View.OnTouchListener
-import android.widget.ProgressBar
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.content.res.AppCompatResources
-import androidx.core.view.isVisible
 import kotlin.math.abs
 import org.schabi.newpipe.MainActivity
 import org.schabi.newpipe.R
-import org.schabi.newpipe.ktx.AnimationType
-import org.schabi.newpipe.ktx.animate
 import org.schabi.newpipe.player.Player
 import org.schabi.newpipe.player.helper.AudioReactor
 import org.schabi.newpipe.player.helper.PlayerHelper
 import org.schabi.newpipe.player.ui.MainPlayerUi
+import org.schabi.newpipe.player.ui.SlideLevel
 import org.schabi.newpipe.util.ThemeHelper.getAndroidDimenPx
 
 /**
@@ -68,100 +64,51 @@ class MainPlayerGestureListener(
         return true
     }
 
+    /** How loud or bright it is, while a finger slides up and down: the system only knows a few steps. */
+    private var level = 0f
+
+    /** What is being changed, or null if nothing is. */
+    private var changesVolume: Boolean? = null
+
     private fun onScrollVolume(distanceY: Float) {
-        val bar: ProgressBar = binding.volumeProgressBar
         val audioReactor: AudioReactor = player.audioReactor
 
-        // If we just started sliding, change the progress bar to match the system volume
-        if (!binding.volumeRelativeLayout.isVisible) {
-            val volumePercent: Float = audioReactor.volume / audioReactor.maxVolume.toFloat()
-            bar.progress = (volumePercent * bar.max).toInt()
-        }
+        // If we just started sliding, begin with the system volume
+        if (changesVolume != true) level = audioReactor.volume / audioReactor.maxVolume.toFloat()
+        changesVolume = true
+        level = (level + distanceY / playerUi.maxGestureLength).coerceIn(0f, 1f)
 
-        // Update progress bar
-        binding.volumeProgressBar.incrementProgressBy(distanceY.toInt())
-
-        // Update volume
-        val currentProgressPercent: Float = bar.progress / bar.max.toFloat()
-        val currentVolume = (audioReactor.maxVolume * currentProgressPercent).toInt()
+        val currentVolume = (audioReactor.maxVolume * level).toInt()
         audioReactor.volume = currentVolume
         if (DEBUG) {
             Log.d(TAG, "onScroll().volumeControl, currentVolume = $currentVolume")
         }
-
-        // Update player center image
-        binding.volumeImageView.setImageDrawable(
-            AppCompatResources.getDrawable(
-                player.context,
-                when {
-                    currentProgressPercent <= 0 -> R.drawable.ic_volume_off
-                    currentProgressPercent < 0.25 -> R.drawable.ic_volume_mute
-                    currentProgressPercent < 0.75 -> R.drawable.ic_volume_down
-                    else -> R.drawable.ic_volume_up
-                }
-            )
-        )
-
-        // Make sure the correct layout is visible
-        if (!binding.volumeRelativeLayout.isVisible) {
-            binding.volumeRelativeLayout.animate(true, 200, AnimationType.SCALE_AND_ALPHA)
-        }
-        binding.brightnessRelativeLayout.isVisible = false
+        playerUi.overlay.slide = SlideLevel(true, level)
     }
 
     private fun onScrollBrightness(distanceY: Float) {
         val parent: AppCompatActivity = playerUi.parentActivity.orElse(null) ?: return
         val window = parent.window
         val layoutParams = window.attributes
-        val bar: ProgressBar = binding.brightnessProgressBar
 
-        // Update progress bar
-        val oldBrightness = layoutParams.screenBrightness
-        bar.progress = (bar.max * oldBrightness.coerceIn(0f, 1f)).toInt()
-        bar.incrementProgressBy(distanceY.toInt())
-
-        // Update brightness
-        val currentProgressPercent = bar.progress.toFloat() / bar.max
-        layoutParams.screenBrightness = currentProgressPercent
+        if (changesVolume != false) level = layoutParams.screenBrightness.coerceIn(0f, 1f)
+        changesVolume = false
+        level = (level + distanceY / playerUi.maxGestureLength).coerceIn(0f, 1f)
+        layoutParams.screenBrightness = level
         window.attributes = layoutParams
 
         // Save current brightness level
-        PlayerHelper.setScreenBrightness(parent, currentProgressPercent)
+        PlayerHelper.setScreenBrightness(parent, level)
         if (DEBUG) {
-            Log.d(
-                TAG,
-                "onScroll().brightnessControl, " +
-                    "currentBrightness = " + currentProgressPercent
-            )
+            Log.d(TAG, "onScroll().brightnessControl, currentBrightness = $level")
         }
-
-        // Update player center image
-        binding.brightnessImageView.setImageDrawable(
-            AppCompatResources.getDrawable(
-                player.context,
-                when {
-                    currentProgressPercent < 0.25 -> R.drawable.ic_brightness_low
-                    currentProgressPercent < 0.75 -> R.drawable.ic_brightness_medium
-                    else -> R.drawable.ic_brightness_high
-                }
-            )
-        )
-
-        // Make sure the correct layout is visible
-        if (!binding.brightnessRelativeLayout.isVisible) {
-            binding.brightnessRelativeLayout.animate(true, 200, AnimationType.SCALE_AND_ALPHA)
-        }
-        binding.volumeRelativeLayout.isVisible = false
+        playerUi.overlay.slide = SlideLevel(false, level)
     }
 
     override fun onScrollEnd(event: MotionEvent) {
         super.onScrollEnd(event)
-        if (binding.volumeRelativeLayout.isVisible) {
-            binding.volumeRelativeLayout.animate(false, 200, AnimationType.SCALE_AND_ALPHA, 200)
-        }
-        if (binding.brightnessRelativeLayout.isVisible) {
-            binding.brightnessRelativeLayout.animate(false, 200, AnimationType.SCALE_AND_ALPHA, 200)
-        }
+        changesVolume = null
+        playerUi.overlay.slide = null
     }
 
     override fun onScroll(

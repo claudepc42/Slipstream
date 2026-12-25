@@ -15,7 +15,6 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
@@ -25,13 +24,11 @@ import androidx.fragment.app.FragmentTransaction;
 
 import com.jakewharton.processphoenix.ProcessPhoenix;
 
-import net.newpipe.app.extensions.ContextKt;
-import net.newpipe.app.navigation.Destination;
-
 import org.schabi.newpipe.MainActivity;
 import org.schabi.newpipe.NewPipeDatabase;
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.RouterActivity;
+import org.schabi.newpipe.about.AboutActivity;
 import org.schabi.newpipe.database.feed.model.FeedGroupEntity;
 import org.schabi.newpipe.download.DownloadActivity;
 import org.schabi.newpipe.error.ErrorUtil;
@@ -70,6 +67,7 @@ import org.schabi.newpipe.player.playqueue.PlayQueue;
 import org.schabi.newpipe.player.playqueue.PlayQueueItem;
 import org.schabi.newpipe.settings.SettingsActivity;
 import org.schabi.newpipe.util.external_communication.ShareUtils;
+import org.schabi.newpipe.windtunnel.TunnelDialogs;
 
 import java.util.List;
 import java.util.Optional;
@@ -325,14 +323,9 @@ public final class NavigationHelper {
                                                      @NonNull final Intent intent) {
         if (!ShareUtils.tryOpenIntentInApp(context, intent)) {
             if (context instanceof Activity) {
-                new AlertDialog.Builder(context)
-                        .setMessage(R.string.no_player_found)
-                        .setPositiveButton(R.string.install, (dialog, which) ->
-                                ShareUtils.installApp(context,
-                                        context.getString(R.string.vlc_package)))
-                        .setNegativeButton(R.string.cancel, (dialog, which) ->
-                                Log.i("NavigationHelper", "You unlocked a secret unicorn."))
-                        .show();
+                TunnelDialogs.ask(context, context.getString(R.string.no_player_found), null,
+                        context.getString(R.string.install), () -> ShareUtils.installApp(context,
+                                context.getString(R.string.vlc_package)));
             } else {
                 Toast.makeText(context, R.string.no_player_found_toast, Toast.LENGTH_LONG).show();
             }
@@ -698,7 +691,7 @@ public final class NavigationHelper {
     }
 
     public static void openAbout(final Context context) {
-        ContextKt.navigateTo(context, Destination.About.INSTANCE);
+        context.startActivity(new Intent(context, AboutActivity.class));
     }
 
     public static void openSettings(final Context context) {

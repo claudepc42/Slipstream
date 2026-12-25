@@ -7,30 +7,25 @@ import static com.google.android.exoplayer2.PlaybackException.ERROR_CODE_UNSPECI
 import android.content.Context;
 import android.util.Log;
 import android.util.Pair;
-import android.view.ContextThemeWrapper;
-import android.view.LayoutInflater;
-import android.view.ViewGroup;
-import android.widget.RadioButton;
-import android.widget.RadioGroup;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.appcompat.app.AlertDialog;
 
 import com.google.android.exoplayer2.C;
 import com.google.android.exoplayer2.ExoPlaybackException;
 import com.google.android.exoplayer2.PlaybackException;
 
-import org.schabi.newpipe.R;
-import org.schabi.newpipe.databinding.ListRadioIconItemBinding;
-import org.schabi.newpipe.databinding.SingleChoiceDialogViewBinding;
 import org.schabi.newpipe.player.Player;
-import org.schabi.newpipe.util.ThemeHelper;
+import org.schabi.newpipe.windtunnel.Choice;
+import org.schabi.newpipe.windtunnel.TunnelDialogs;
 
 import java.io.IOException;
 import java.util.List;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
+
+import kotlin.Unit;
 
 /**
  * Outsourced logic for crashing the player in the {@link VideoDetailFragment}.
@@ -70,14 +65,6 @@ public final class VideoDetailPlayerCrasher {
         // No impls
     }
 
-    private static Context getThemeWrapperContext(final Context context) {
-        return new ContextThemeWrapper(
-                context,
-                ThemeHelper.isLightThemeSelected(context)
-                        ? R.style.LightTheme
-                        : R.style.DarkTheme);
-    }
-
     public static void onCrashThePlayer(
             @NonNull final Context context,
             @Nullable final Player player
@@ -90,38 +77,13 @@ public final class VideoDetailPlayerCrasher {
             return;
         }
 
-        // -- Build the dialog/UI --
-        final Context themeWrapperContext = getThemeWrapperContext(context);
-        final LayoutInflater inflater = LayoutInflater.from(themeWrapperContext);
-
-        final SingleChoiceDialogViewBinding binding =
-                SingleChoiceDialogViewBinding.inflate(inflater);
-
-        final AlertDialog alertDialog = new AlertDialog.Builder(themeWrapperContext)
-                .setTitle("Choose an exception")
-                .setView(binding.getRoot())
-                .setCancelable(true)
-                .setNegativeButton(R.string.cancel, null)
-                .create();
-
-        for (final Pair<String, Supplier<ExoPlaybackException>> entry : AVAILABLE_EXCEPTION_TYPES) {
-            final RadioButton radioButton = ListRadioIconItemBinding.inflate(inflater).getRoot();
-            radioButton.setText(entry.first);
-            radioButton.setChecked(false);
-            radioButton.setLayoutParams(
-                    new RadioGroup.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT
-                    )
-            );
-            radioButton.setOnClickListener(v -> {
-                tryCrashPlayerWith(player, entry.second.get());
-                alertDialog.cancel();
-            });
-            binding.list.addView(radioButton);
-        }
-
-        alertDialog.show();
+        final List<Choice> choices = AVAILABLE_EXCEPTION_TYPES.stream()
+                .map(entry -> new Choice(entry.first, null, false, () -> {
+                    tryCrashPlayerWith(player, entry.second.get());
+                    return Unit.INSTANCE;
+                }))
+                .collect(Collectors.toList());
+        TunnelDialogs.choose(context, "Choose an exception", null, choices);
     }
 
     /**

@@ -3,15 +3,12 @@ package org.schabi.newpipe.fragments.detail;
 import static android.text.TextUtils.isEmpty;
 import static org.schabi.newpipe.extractor.stream.StreamExtractor.NO_AGE_LIMIT;
 import static org.schabi.newpipe.ktx.ViewUtils.animate;
-import static org.schabi.newpipe.ktx.ViewUtils.animateRotation;
 import static org.schabi.newpipe.player.helper.PlayerHelper.globalScreenOrientationLocked;
 import static org.schabi.newpipe.player.helper.PlayerHelper.isClearingQueueConfirmationRequired;
 import static org.schabi.newpipe.util.DependentPreferenceHelper.getResumePlaybackEnabled;
-import static org.schabi.newpipe.util.ExtractorHelper.showMetaInfoInTextView;
 import static org.schabi.newpipe.util.ListHelper.getUrlAndNonTorrentStreams;
 import static org.schabi.newpipe.util.NavigationHelper.openPlayQueue;
 
-import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.BroadcastReceiver;
@@ -21,48 +18,44 @@ import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.database.ContentObserver;
-import android.graphics.Color;
-import android.graphics.Rect;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.util.DisplayMetrics;
 import android.util.Log;
-import android.util.TypedValue;
 import android.view.LayoutInflater;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
+import android.view.Window;
 import android.view.WindowManager;
-import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
-import android.widget.RelativeLayout;
 import android.widget.Toast;
 
-import androidx.annotation.AttrRes;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.StringRes;
-import androidx.appcompat.app.AlertDialog;
-import androidx.appcompat.content.res.AppCompatResources;
-import androidx.appcompat.widget.Toolbar;
+import androidx.compose.ui.graphics.vector.ImageVector;
 import androidx.coordinatorlayout.widget.CoordinatorLayout;
 import androidx.core.content.ContextCompat;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.fragment.app.Fragment;
 import androidx.preference.PreferenceManager;
+import androidx.viewpager.widget.ViewPager;
 
 import com.evernote.android.state.State;
 import com.google.android.exoplayer2.PlaybackException;
 import com.google.android.exoplayer2.PlaybackParameters;
 import com.google.android.material.appbar.AppBarLayout;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
-import com.google.android.material.tabs.TabLayout;
 
 import org.schabi.newpipe.App;
+import org.schabi.newpipe.MainActivity;
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.database.stream.model.StreamEntity;
 import org.schabi.newpipe.databinding.FragmentVideoDetailBinding;
@@ -77,7 +70,6 @@ import org.schabi.newpipe.extractor.exceptions.ContentNotSupportedException;
 import org.schabi.newpipe.extractor.stream.AudioStream;
 import org.schabi.newpipe.extractor.stream.Stream;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
-import org.schabi.newpipe.extractor.stream.StreamType;
 import org.schabi.newpipe.extractor.stream.VideoStream;
 import org.schabi.newpipe.fragments.BackPressable;
 import org.schabi.newpipe.fragments.BaseStateFragment;
@@ -85,7 +77,6 @@ import org.schabi.newpipe.fragments.EmptyFragment;
 import org.schabi.newpipe.fragments.MainFragment;
 import org.schabi.newpipe.fragments.list.comments.CommentsFragment;
 import org.schabi.newpipe.fragments.list.videos.RelatedItemsFragment;
-import org.schabi.newpipe.ktx.AnimationType;
 import org.schabi.newpipe.local.dialog.PlaylistDialog;
 import org.schabi.newpipe.local.history.HistoryRecordManager;
 import org.schabi.newpipe.local.playlist.LocalPlaylistFragment;
@@ -105,17 +96,20 @@ import org.schabi.newpipe.player.ui.VideoPlayerUi;
 import org.schabi.newpipe.util.Constants;
 import org.schabi.newpipe.util.DeviceUtils;
 import org.schabi.newpipe.util.ExtractorHelper;
-import org.schabi.newpipe.util.InfoCache;
 import org.schabi.newpipe.util.ListHelper;
 import org.schabi.newpipe.util.Localization;
 import org.schabi.newpipe.util.NavigationHelper;
 import org.schabi.newpipe.util.PermissionHelper;
 import org.schabi.newpipe.util.PlayButtonHelper;
-import org.schabi.newpipe.util.StreamTypeUtil;
-import org.schabi.newpipe.util.ThemeHelper;
 import org.schabi.newpipe.util.external_communication.KoreUtils;
 import org.schabi.newpipe.util.external_communication.ShareUtils;
-import org.schabi.newpipe.util.image.CoilHelper;
+import org.schabi.newpipe.util.text.MetaInfoText;
+import org.schabi.newpipe.windtunnel.Choice;
+import org.schabi.newpipe.windtunnel.PageRoom;
+import org.schabi.newpipe.windtunnel.TabbedPage;
+import org.schabi.newpipe.windtunnel.TabbedPageState;
+import org.schabi.newpipe.windtunnel.TunnelDialogs;
+import org.schabi.newpipe.windtunnel.WindTunnelIcons;
 
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -126,7 +120,8 @@ import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
-import coil3.util.CoilUtils;
+import kotlin.Unit;
+
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.disposables.Disposable;
@@ -136,11 +131,16 @@ public final class VideoDetailFragment
         extends BaseStateFragment<StreamInfo>
         implements BackPressable,
         PlayerServiceExtendedEventListener,
-        OnKeyDownListener {
+        OnKeyDownListener,
+        TabbedPage,
+        VideoPageEvents,
+        MiniPlayerEvents {
     public static final String KEY_SWITCHING_PLAYERS = "switching_players";
 
-    private static final float MAX_OVERLAY_ALPHA = 0.9f;
     private static final float MAX_PLAYER_HEIGHT = 0.7f;
+
+    /** How soon the page covers what is behind it when it is pulled up. */
+    private static final float PAGE_FADE = 4;
 
     public static final String ACTION_SHOW_MAIN_PLAYER =
             App.PACKAGE_NAME + ".VideoDetailFragment.ACTION_SHOW_MAIN_PLAYER";
@@ -163,14 +163,11 @@ public final class VideoDetailFragment
     private boolean showRelatedItems;
     private boolean showDescription;
     private String selectedTabTag;
-    @AttrRes
     @NonNull
-    final List<Integer> tabIcons = new ArrayList<>();
-    @StringRes
+    private final TabbedPageState tabs = new TabbedPageState();
     @NonNull
-    final List<Integer> tabContentDescriptions = new ArrayList<>();
+    private final List<String> tabNames = new ArrayList<>();
     private boolean tabSettingsChanged = false;
-    private int lastAppBarVerticalOffset = Integer.MAX_VALUE; // prevents useless updates
 
     private final SharedPreferences.OnSharedPreferenceChangeListener preferenceChangeListener =
             (sharedPreferences, key) -> {
@@ -221,8 +218,15 @@ public final class VideoDetailFragment
     //////////////////////////////////////////////////////////////////////////*/
 
     private FragmentVideoDetailBinding binding;
+    @NonNull
+    private final VideoPageState page = new VideoPageState();
+    @NonNull
+    private final MiniPlayerState miniPlayer = new MiniPlayerState();
 
     private TabAdapter pageAdapter;
+
+    /** Height of the status bar, which the video keeps clear of unless it fills the screen. */
+    private int topInset;
 
     private ContentObserver settingsContentObserver;
     @Nullable
@@ -457,9 +461,9 @@ public final class VideoDetailFragment
     // OnClick
     //////////////////////////////////////////////////////////////////////////*/
 
-    private void setOnClickListeners() {
-        binding.detailTitleRootLayout.setOnClickListener(v -> toggleTitleAndSecondaryControls());
-        binding.detailUploaderRootLayout.setOnClickListener(makeOnClickListener(info -> {
+    @Override
+    public void onChannel() {
+        withInfo(info -> {
             if (isEmpty(info.getSubChannelUrl())) {
                 if (!isEmpty(info.getUploaderUrl())) {
                     openChannel(info.getUploaderUrl(), info.getUploaderName());
@@ -471,19 +475,66 @@ public final class VideoDetailFragment
             } else {
                 openChannel(info.getSubChannelUrl(), info.getSubChannelName());
             }
-        }));
-        binding.detailThumbnailRootLayout.setOnClickListener(v -> {
-            autoPlayEnabled = true; // forcefully start playing
-            // FIXME Workaround #7427
-            if (isPlayerAvailable()) {
-                player.setRecovery();
-            }
-            openVideoPlayerAutoFullscreen();
         });
+    }
 
-        binding.detailControlsBackground.setOnClickListener(v -> openBackgroundPlayer(false));
-        binding.detailControlsPopup.setOnClickListener(v -> openPopupPlayer(false));
-        binding.detailControlsPlaylistAppend.setOnClickListener(makeOnClickListener(info -> {
+    @Override
+    public void onChannelHeld() {
+        withInfo(info -> {
+            if (isEmpty(info.getSubChannelUrl())) {
+                Log.w(TAG, "Can't open parent channel because we got no parent channel URL");
+            } else {
+                openChannel(info.getUploaderUrl(), info.getUploaderName());
+            }
+        });
+    }
+
+    @Override
+    public void onPlay() {
+        autoPlayEnabled = true; // forcefully start playing
+        // FIXME Workaround #7427
+        if (isPlayerAvailable()) {
+            player.setRecovery();
+        }
+        openVideoPlayerAutoFullscreen();
+    }
+
+    @Override
+    public void onTitleHeld() {
+        withInfo(info -> ShareUtils.copyToClipboard(requireContext(), page.getTitle()));
+    }
+
+    @Override
+    public void onBackground() {
+        showHoldTipIfWanted();
+        openBackgroundPlayer(false);
+    }
+
+    @Override
+    public void onBackgroundHeld() {
+        withInfo(info -> openBackgroundPlayer(true));
+    }
+
+    @Override
+    public void onPopup() {
+        showHoldTipIfWanted();
+        openPopupPlayer(false);
+    }
+
+    @Override
+    public void onPopupHeld() {
+        withInfo(info -> openPopupPlayer(true));
+    }
+
+    private void showHoldTipIfWanted() {
+        if (PlayButtonHelper.shouldShowHoldToAppendTip(activity)) {
+            page.showHoldTip();
+        }
+    }
+
+    @Override
+    public void onAddToPlaylist() {
+        withInfo(info -> {
             if (getFM() != null && currentInfo != null) {
                 final Fragment fragment = getParentFragmentManager().
                         findFragmentById(R.id.fragment_holder);
@@ -499,90 +550,96 @@ public final class VideoDetailFragment
                         List.of(new StreamEntity(info)),
                         dialog -> dialog.show(getParentFragmentManager(), TAG)));
             }
-        }));
-        binding.detailControlsDownload.setOnClickListener(v -> {
-            if (PermissionHelper.checkStoragePermissions(activity,
-                    PermissionHelper.DOWNLOAD_DIALOG_REQUEST_CODE)) {
-                openDownloadDialog();
-            }
         });
-        binding.detailControlsShare.setOnClickListener(makeOnClickListener(info ->
-                ShareUtils.shareText(requireContext(), info.getName(), info.getUrl(),
-                        info.getThumbnails())));
-        binding.detailControlsOpenInBrowser.setOnClickListener(makeOnClickListener(info ->
-                ShareUtils.openUrlInBrowser(requireContext(), info.getUrl())));
-        binding.detailControlsPlayWithKodi.setOnClickListener(makeOnClickListener(info ->
-                KoreUtils.playWithKore(requireContext(), Uri.parse(info.getUrl()))));
-        if (DEBUG) {
-            binding.detailControlsCrashThePlayer.setOnClickListener(v ->
-                    VideoDetailPlayerCrasher.onCrashThePlayer(requireContext(), player));
+    }
+
+    @Override
+    public void onDownload() {
+        if (PermissionHelper.checkStoragePermissions(activity,
+                PermissionHelper.DOWNLOAD_DIALOG_REQUEST_CODE)) {
+            openDownloadDialog();
+        }
+    }
+
+    @Override
+    public void onDownloadHeld() {
+        withInfo(info -> NavigationHelper.openDownloads(activity));
+    }
+
+    @Override
+    public void onShare() {
+        withInfo(info -> ShareUtils.shareText(requireContext(), info.getName(), info.getUrl(),
+                info.getThumbnails()));
+    }
+
+    @NonNull
+    @Override
+    public List<Choice> moreChoices() {
+        final List<Choice> choices = new ArrayList<>();
+        choices.add(choice(R.string.open_in_browser, WindTunnelIcons.INSTANCE.getExternal(),
+                info -> ShareUtils.openUrlInBrowser(requireContext(), info.getUrl())));
+        if (KoreUtils.shouldShowPlayWithKodi(requireContext(), serviceId)) {
+            choices.add(choice(R.string.play_with_kodi_title, WindTunnelIcons.INSTANCE.getKodi(),
+                    info -> KoreUtils.playWithKore(requireContext(), Uri.parse(info.getUrl()))));
+        }
+        if (DEBUG && PreferenceManager.getDefaultSharedPreferences(requireContext())
+                .getBoolean(getString(R.string.show_crash_the_player_key), false)) {
+            choices.add(choice(R.string.crash_the_player, WindTunnelIcons.INSTANCE.getBug(),
+                    info -> VideoDetailPlayerCrasher.onCrashThePlayer(requireContext(), player)));
+        }
+        return choices;
+    }
+
+    @NonNull
+    private Choice choice(@StringRes final int label, @NonNull final ImageVector icon,
+                          @NonNull final Consumer<StreamInfo> action) {
+        return new Choice(getString(label), icon, false, () -> {
+            withInfo(action);
+            return Unit.INSTANCE;
+        });
+    }
+
+    @Override
+    public void onMiniOpen() {
+        bottomSheetBehavior.setState(BottomSheetBehavior.STATE_EXPANDED);
+    }
+
+    @Override
+    public void onMiniHeld() {
+        withInfo(info -> openChannel(info.getUploaderUrl(), info.getUploaderName()));
+    }
+
+    @Override
+    public void onMiniQueue() {
+        openPlayQueue(requireContext());
+    }
+
+    @Override
+    public void onMiniPlayPause() {
+        if (playerIsNotStopped()) {
+            player.playPause();
+            player.UIs().get(VideoPlayerUi.class).ifPresent(ui -> ui.hideControls(0, 0));
+            showSystemUi();
+        } else {
+            autoPlayEnabled = true; // forcefully start playing
+            openVideoPlayer(false);
         }
 
-        final View.OnClickListener overlayListener = v -> bottomSheetBehavior
-                .setState(BottomSheetBehavior.STATE_EXPANDED);
-        binding.overlayThumbnail.setOnClickListener(overlayListener);
-        binding.overlayMetadataLayout.setOnClickListener(overlayListener);
-        binding.overlayButtonsLayout.setOnClickListener(overlayListener);
-        binding.overlayCloseButton.setOnClickListener(v -> bottomSheetBehavior
-                .setState(BottomSheetBehavior.STATE_HIDDEN));
-        binding.overlayPlayQueueButton.setOnClickListener(v -> openPlayQueue(requireContext()));
-        binding.overlayPlayPauseButton.setOnClickListener(v -> {
-            if (playerIsNotStopped()) {
-                player.playPause();
-                player.UIs().get(VideoPlayerUi.class).ifPresent(ui -> ui.hideControls(0, 0));
-                showSystemUi();
-            } else {
-                autoPlayEnabled = true; // forcefully start playing
-                openVideoPlayer(false);
-            }
-
-            setOverlayPlayPauseImage(isPlayerAvailable() && player.isPlaying());
-        });
+        miniPlayer.setPlaying(isPlayerAvailable() && player.isPlaying());
     }
 
-    private View.OnClickListener makeOnClickListener(final Consumer<StreamInfo> consumer) {
-        return v -> {
-            if (!isLoading.get() && currentInfo != null) {
-                consumer.accept(currentInfo);
-            }
-        };
+    @Override
+    public void onMiniClose() {
+        bottomSheetBehavior.setState(BottomSheetBehavior.STATE_HIDDEN);
     }
 
-    private void setOnLongClickListeners() {
-        binding.detailTitleRootLayout.setOnLongClickListener(makeOnLongClickListener(info ->
-                ShareUtils.copyToClipboard(requireContext(),
-                        binding.detailVideoTitleView.getText().toString())));
-        binding.detailUploaderRootLayout.setOnLongClickListener(makeOnLongClickListener(info -> {
-            if (isEmpty(info.getSubChannelUrl())) {
-                Log.w(TAG, "Can't open parent channel because we got no parent channel URL");
-            } else {
-                openChannel(info.getUploaderUrl(), info.getUploaderName());
-            }
-        }));
-
-        binding.detailControlsBackground.setOnLongClickListener(makeOnLongClickListener(info ->
-            openBackgroundPlayer(true)
-        ));
-        binding.detailControlsPopup.setOnLongClickListener(makeOnLongClickListener(info ->
-            openPopupPlayer(true)
-        ));
-        binding.detailControlsDownload.setOnLongClickListener(makeOnLongClickListener(info ->
-                NavigationHelper.openDownloads(activity)));
-
-        final View.OnLongClickListener overlayListener = makeOnLongClickListener(info ->
-                openChannel(info.getUploaderUrl(), info.getUploaderName()));
-        binding.overlayThumbnail.setOnLongClickListener(overlayListener);
-        binding.overlayMetadataLayout.setOnLongClickListener(overlayListener);
-    }
-
-    private View.OnLongClickListener makeOnLongClickListener(final Consumer<StreamInfo> consumer) {
-        return v -> {
-            if (isLoading.get() || currentInfo == null) {
-                return false;
-            }
-            consumer.accept(currentInfo);
-            return true;
-        };
+    /**
+     * @param action done with the current video, unless another one is on its way
+     */
+    private void withInfo(@NonNull final Consumer<StreamInfo> action) {
+        if (!isLoading.get() && currentInfo != null) {
+            action.accept(currentInfo);
+        }
     }
 
     private void openChannel(final String subChannelUrl, final String subChannelName) {
@@ -594,22 +651,6 @@ public final class VideoDetailFragment
         }
     }
 
-    private void toggleTitleAndSecondaryControls() {
-        if (binding.detailSecondaryControlPanel.getVisibility() == View.GONE) {
-            binding.detailVideoTitleView.setMaxLines(10);
-            animateRotation(binding.detailToggleSecondaryControlsView,
-                    VideoPlayerUi.DEFAULT_CONTROLS_DURATION, 180);
-            binding.detailSecondaryControlPanel.setVisibility(View.VISIBLE);
-        } else {
-            binding.detailVideoTitleView.setMaxLines(1);
-            animateRotation(binding.detailToggleSecondaryControlsView,
-                    VideoPlayerUi.DEFAULT_CONTROLS_DURATION, 0);
-            binding.detailSecondaryControlPanel.setVisibility(View.GONE);
-        }
-        // view pager height has changed, update the tab layout
-        updateTabLayoutVisibility();
-    }
-
     /*//////////////////////////////////////////////////////////////////////////
     // Init
     //////////////////////////////////////////////////////////////////////////*/
@@ -618,24 +659,29 @@ public final class VideoDetailFragment
     protected void initViews(final View rootView, final Bundle savedInstanceState) {
         super.initViews(rootView, savedInstanceState);
 
+        page.clear("");
         pageAdapter = new TabAdapter(getChildFragmentManager());
         binding.viewPager.setAdapter(pageAdapter);
-        binding.tabLayout.setupWithViewPager(binding.viewPager);
+        binding.viewPager.addOnPageChangeListener(new ViewPager.SimpleOnPageChangeListener() {
+            @Override
+            public void onPageSelected(final int position) {
+                showTab(position);
+            }
+        });
+        tabs.setOnPick(position -> {
+            if (binding != null) {
+                binding.viewPager.setCurrentItem(position);
+            }
+        });
+        tabs.setHeader(VideoPages.header(page, this));
+        tabs.setCoversMainTabs(true);
+
+        VideoPages.showStart(binding.detailThumbnail, page, this, status);
+        VideoPages.showWaiting(binding.detailWaiting, page, tabs, status);
+        VideoPages.showTopEdge(binding.detailTopEdge, page, tabs);
+        VideoPages.showMiniPlayer(binding.overlayLayout, miniPlayer, this);
 
         binding.detailThumbnailRootLayout.requestFocus();
-
-        binding.detailControlsPlayWithKodi.setVisibility(
-                KoreUtils.shouldShowPlayWithKodi(requireContext(), serviceId)
-                        ? View.VISIBLE
-                        : View.GONE
-        );
-        binding.detailControlsCrashThePlayer.setVisibility(
-                DEBUG && PreferenceManager.getDefaultSharedPreferences(getContext())
-                        .getBoolean(getString(R.string.show_crash_the_player_key), false)
-                        ? View.VISIBLE
-                        : View.GONE
-        );
-        accommodateForTvAndDesktopMode();
     }
 
     @Override
@@ -649,28 +695,20 @@ public final class VideoDetailFragment
         binding.getRoot().setOnClickListener(v -> { });
         binding.getRoot().setOnLongClickListener(v -> true);
 
-        setOnClickListeners();
-        setOnLongClickListeners();
-
-        final View.OnTouchListener controlsTouchListener = (view, motionEvent) -> {
-            if (motionEvent.getAction() == MotionEvent.ACTION_DOWN
-                    && PlayButtonHelper.shouldShowHoldToAppendTip(activity)) {
-
-                animate(binding.touchAppendDetail, true, 250, AnimationType.ALPHA, 0, () ->
-                        animate(binding.touchAppendDetail, false, 1500, AnimationType.ALPHA, 1000));
-            }
-            return false;
-        };
-        binding.detailControlsBackground.setOnTouchListener(controlsTouchListener);
-        binding.detailControlsPopup.setOnTouchListener(controlsTouchListener);
-
         binding.appBarLayout.addOnOffsetChangedListener((layout, verticalOffset) -> {
-            // prevent useless updates to tab layout visibility if nothing changed
-            if (verticalOffset != lastAppBarVerticalOffset) {
-                lastAppBarVerticalOffset = verticalOffset;
-                // the view was scrolled
-                updateTabLayoutVisibility();
+            final int range = layout.getTotalScrollRange();
+            page.setPictureGone(range > 0 && -verticalOffset >= range);
+            page.setPictureHeight(range / getResources().getDisplayMetrics().density);
+        });
+        ViewCompat.setOnApplyWindowInsetsListener(binding.getRoot(), (view, insets) -> {
+            topInset = insets.getInsetsIgnoringVisibility(
+                    WindowInsetsCompat.Type.statusBars()).top;
+            keepClearOfStatusBar();
+            if (bottomSheetBehavior != null
+                    && bottomSheetState != BottomSheetBehavior.STATE_HIDDEN) {
+                bottomSheetBehavior.setPeekHeight(getPeekHeight());
             }
+            return insets;
         });
 
         setupBottomPlayer();
@@ -679,6 +717,21 @@ public final class VideoDetailFragment
         } else {
             playerHolder.startService(false, this);
         }
+    }
+
+    /**
+     * Leaves room for the clock above the video, except when the video fills the whole screen.
+     */
+    private void keepClearOfStatusBar() {
+        if (binding == null) {
+            return;
+        }
+        final int top = isFullscreen() ? 0 : topInset;
+        if (binding.detailThumbnailRootLayout.getPaddingTop() != top) {
+            binding.detailThumbnailRootLayout.setPadding(0, top, 0, 0);
+        }
+        binding.detailPictureLayout.setMinimumHeight(top);
+        binding.detailPictureLayout.setScrimVisibleHeightTrigger(top + 1);
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -797,7 +850,7 @@ public final class VideoDetailFragment
                 return;
             }
             // Data can already be drawn, don't spend time twice
-            if (info.getName().equals(binding.detailVideoTitleView.getText().toString())) {
+            if (binding == null || info.getName().equals(page.getTitle())) {
                 return;
             }
             prepareAndHandleInfo(info, scrollToTop);
@@ -817,8 +870,6 @@ public final class VideoDetailFragment
             scrollToTop();
         }
         handleResult(info);
-        showContent();
-
     }
 
     protected void prepareAndLoadInfo() {
@@ -864,7 +915,6 @@ public final class VideoDetailFragment
                         hideAgeRestrictedContent();
                     } else {
                         handleResult(result);
-                        showContent();
                         if (addToBackStack) {
                             if (playQueue == null) {
                                 playQueue = new SinglePlayQueue(result);
@@ -892,28 +942,24 @@ public final class VideoDetailFragment
             selectedTabTag = pageAdapter.getItemTitle(binding.viewPager.getCurrentItem());
         }
         pageAdapter.clearAllItems();
-        tabIcons.clear();
-        tabContentDescriptions.clear();
+        tabNames.clear();
 
         if (shouldShowComments()) {
             pageAdapter.addFragment(
                     CommentsFragment.getInstance(serviceId, url, title), COMMENTS_TAB_TAG);
-            tabIcons.add(R.drawable.ic_comment);
-            tabContentDescriptions.add(R.string.comments_tab_description);
+            tabNames.add(getString(R.string.comments_tab_description));
         }
 
         if (showRelatedItems && binding.relatedItemsLayout == null) {
             // temp empty fragment. will be updated in handleResult
             pageAdapter.addFragment(EmptyFragment.newInstance(false), RELATED_TAB_TAG);
-            tabIcons.add(R.drawable.ic_art_track);
-            tabContentDescriptions.add(R.string.related_items_tab_description);
+            tabNames.add(getString(R.string.related_items_tab_description));
         }
 
         if (showDescription) {
             // temp empty fragment. will be updated in handleResult
             pageAdapter.addFragment(EmptyFragment.newInstance(false), DESCRIPTION_TAB_TAG);
-            tabIcons.add(R.drawable.ic_description);
-            tabContentDescriptions.add(R.string.description_tab_description);
+            tabNames.add(getString(R.string.description_tab_description));
         }
 
         if (pageAdapter.getCount() == 0) {
@@ -926,26 +972,21 @@ public final class VideoDetailFragment
             if (position != -1) {
                 binding.viewPager.setCurrentItem(position);
             }
-            updateTabIconsAndContentDescriptions();
         }
-        // the page adapter now contains tabs: show the tab layout
-        updateTabLayoutVisibility();
+        showTab(binding.viewPager.getCurrentItem());
+        // they are shown once there is something in them
+        tabs.setTitles(List.of());
     }
 
-    /**
-     * To be called whenever {@link #pageAdapter} is modified, since that triggers a refresh in
-     * {@link FragmentVideoDetailBinding#tabLayout} resetting all tab's icons and content
-     * descriptions. This reads icons from {@link #tabIcons} and content descriptions from
-     * {@link #tabContentDescriptions}, which are all set in {@link #initTabs()}.
-     */
-    private void updateTabIconsAndContentDescriptions() {
-        for (int i = 0; i < tabIcons.size(); ++i) {
-            final TabLayout.Tab tab = binding.tabLayout.getTabAt(i);
-            if (tab != null) {
-                tab.setIcon(tabIcons.get(i));
-                tab.setContentDescription(tabContentDescriptions.get(i));
-            }
-        }
+    private void showTab(final int position) {
+        tabs.setSelected(position);
+        tabs.setCurrent(position < pageAdapter.getCount() ? pageAdapter.getItem(position) : null);
+    }
+
+    @NonNull
+    @Override
+    public TabbedPageState getTabs() {
+        return tabs;
     }
 
     private void updateTabs(@NonNull final StreamInfo info) {
@@ -964,60 +1005,21 @@ public final class VideoDetailFragment
             pageAdapter.updateItem(DESCRIPTION_TAB_TAG, new DescriptionFragment(info));
         }
 
-        binding.viewPager.setVisibility(View.VISIBLE);
-        // make sure the tab layout is visible
-        updateTabLayoutVisibility();
         pageAdapter.notifyDataSetUpdate();
-        updateTabIconsAndContentDescriptions();
+        tabs.setTitles(List.copyOf(tabNames));
+        showTab(binding.viewPager.getCurrentItem());
+
+        // without any tabs the page that waited for them stays
+        final boolean hasTabs = pageAdapter.getItemPositionByTitle(EMPTY_TAB_TAG) == -1;
+        animate(binding.viewPager, hasTabs, 200);
     }
 
     private boolean shouldShowComments() {
         return false; // comments disabled in Slipstream
     }
 
-    public void updateTabLayoutVisibility() {
-
-        if (binding == null) {
-            //If binding is null we do not need to and should not do anything with its object(s)
-            return;
-        }
-
-        if (pageAdapter.getCount() < 2 || binding.viewPager.getVisibility() != View.VISIBLE) {
-            // hide tab layout if there is only one tab or if the view pager is also hidden
-            binding.tabLayout.setVisibility(View.GONE);
-        } else {
-            // call `post()` to be sure `viewPager.getHitRect()`
-            // is up to date and not being currently recomputed
-            binding.tabLayout.post(() -> {
-                final var activity = getActivity();
-                if (activity != null) {
-                    final Rect pagerHitRect = new Rect();
-                    binding.viewPager.getHitRect(pagerHitRect);
-
-                    final int height = DeviceUtils.getWindowHeight(activity.getWindowManager());
-                    final int viewPagerVisibleHeight = height - pagerHitRect.top;
-                    // see TabLayout.DEFAULT_HEIGHT, which is equal to 48dp
-                    final float tabLayoutHeight = TypedValue.applyDimension(
-                            TypedValue.COMPLEX_UNIT_DIP, 48, getResources().getDisplayMetrics());
-
-                    if (viewPagerVisibleHeight > tabLayoutHeight * 2) {
-                        // no translation at all when viewPagerVisibleHeight > tabLayout.height * 3
-                        binding.tabLayout.setTranslationY(
-                                Math.max(0, tabLayoutHeight * 3 - viewPagerVisibleHeight));
-                        binding.tabLayout.setVisibility(View.VISIBLE);
-                    } else {
-                        // view pager is not visible enough
-                        binding.tabLayout.setVisibility(View.GONE);
-                    }
-                }
-            });
-        }
-    }
-
     public void scrollToTop() {
         binding.appBarLayout.setExpanded(true, true);
-        // notify tab layout of scrolling
-        updateTabLayoutVisibility();
     }
 
     public void scrollToComment(final CommentsInfoItem comment) {
@@ -1365,20 +1367,15 @@ public final class VideoDetailFragment
     }
 
     private void setHeightThumbnail(final int newHeight, final DisplayMetrics metrics) {
-        binding.detailThumbnailImageView.setLayoutParams(
-                new FrameLayout.LayoutParams(
-                        RelativeLayout.LayoutParams.MATCH_PARENT, newHeight));
-        binding.detailThumbnailImageView.setMinimumHeight(newHeight);
+        keepClearOfStatusBar();
+        binding.detailThumbnail.setLayoutParams(
+                new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, newHeight));
         if (isPlayerAvailable()) {
             final int maxHeight = (int) (metrics.heightPixels * MAX_PLAYER_HEIGHT);
             player.UIs().get(VideoPlayerUi.class).ifPresent(ui ->
                     ui.getBinding().surfaceView.setHeights(newHeight,
                             ui.isFullscreen() ? newHeight : maxHeight));
         }
-    }
-
-    private void showContent() {
-        binding.detailContentRootHiding.setVisibility(View.VISIBLE);
     }
 
     protected void setInitialData(final int newServiceId,
@@ -1391,29 +1388,21 @@ public final class VideoDetailFragment
         this.playQueue = newPlayQueue;
     }
 
-    private void setErrorImage(final int imageResource) {
-        if (binding == null || activity == null) {
-            return;
-        }
-
-        binding.detailThumbnailImageView.setImageDrawable(
-                AppCompatResources.getDrawable(requireContext(), imageResource));
-        animate(binding.detailThumbnailImageView, false, 0, AnimationType.ALPHA,
-                0, () -> animate(binding.detailThumbnailImageView, true, 500));
-    }
-
     @Override
     public void handleError() {
         super.handleError();
-        setErrorImage(R.drawable.not_available_monkey);
 
+        if (binding == null) {
+            return;
+        }
+        page.clear(title);
         if (binding.relatedItemsLayout != null) { // hide related streams for tablets
             binding.relatedItemsLayout.setVisibility(View.INVISIBLE);
         }
 
         // hide comments / related streams / description tabs
-        binding.viewPager.setVisibility(View.GONE);
-        binding.tabLayout.setVisibility(View.GONE);
+        animate(binding.viewPager, false, 0);
+        tabs.setTitles(List.of());
     }
 
     private void hideAgeRestrictedContent() {
@@ -1482,23 +1471,8 @@ public final class VideoDetailFragment
 
         super.showLoading();
 
-        //if data is already cached, transition from VISIBLE -> INVISIBLE -> VISIBLE is not required
-        if (!ExtractorHelper.isCached(serviceId, url, InfoCache.Type.STREAM)) {
-            binding.detailContentRootHiding.setVisibility(View.INVISIBLE);
-        }
-
-        animate(binding.detailThumbnailPlayButton, false, 50);
-        animate(binding.detailDurationView, false, 100);
-        binding.detailPositionView.setVisibility(View.GONE);
-        binding.positionView.setVisibility(View.GONE);
-
-        binding.detailVideoTitleView.setText(title);
-        binding.detailVideoTitleView.setMaxLines(1);
-        animate(binding.detailVideoTitleView, true, 0);
-
-        binding.detailToggleSecondaryControlsView.setVisibility(View.GONE);
-        binding.detailTitleRootLayout.setClickable(false);
-        binding.detailSecondaryControlPanel.setVisibility(View.GONE);
+        page.clear(title);
+        animate(binding.viewPager, false, 100);
 
         if (binding.relatedItemsLayout != null) {
             if (showRelatedItems) {
@@ -1508,13 +1482,6 @@ public final class VideoDetailFragment
                 binding.relatedItemsLayout.setVisibility(View.GONE);
             }
         }
-
-        CoilUtils.dispose(binding.detailThumbnailImageView);
-        CoilUtils.dispose(binding.detailSubChannelThumbnailView);
-        CoilUtils.dispose(binding.overlayThumbnail);
-        CoilUtils.dispose(binding.detailUploaderThumbnailView);
-        binding.detailThumbnailImageView.setImageBitmap(null);
-        binding.detailSubChannelThumbnailView.setImageBitmap(null);
     }
 
     @Override
@@ -1525,88 +1492,9 @@ public final class VideoDetailFragment
         setInitialData(info.getServiceId(), info.getOriginalUrl(), info.getName(), playQueue);
 
         updateTabs(info);
-
-        animate(binding.detailThumbnailPlayButton, true, 200);
-        binding.detailVideoTitleView.setText(title);
-
-        binding.detailSubChannelThumbnailView.setVisibility(View.GONE);
-
-        if (!isEmpty(info.getSubChannelName())) {
-            displayBothUploaderAndSubChannel(info);
-        } else {
-            displayUploaderAsSubChannel(info);
-        }
-
-        if (info.getViewCount() >= 0) {
-            if (info.getStreamType().equals(StreamType.AUDIO_LIVE_STREAM)) {
-                binding.detailViewCountView.setText(Localization.listeningCount(activity,
-                        info.getViewCount()));
-            } else if (info.getStreamType().equals(StreamType.LIVE_STREAM)) {
-                binding.detailViewCountView.setText(Localization
-                        .localizeWatchingCount(activity, info.getViewCount()));
-            } else {
-                binding.detailViewCountView.setText(Localization
-                        .localizeViewCount(activity, info.getViewCount()));
-            }
-            binding.detailViewCountView.setVisibility(View.VISIBLE);
-        } else {
-            binding.detailViewCountView.setVisibility(View.GONE);
-        }
-
-        if (info.getDislikeCount() == -1 && info.getLikeCount() == -1) {
-            binding.detailThumbsDownImgView.setVisibility(View.VISIBLE);
-            binding.detailThumbsUpImgView.setVisibility(View.VISIBLE);
-            binding.detailThumbsUpCountView.setVisibility(View.GONE);
-            binding.detailThumbsDownCountView.setVisibility(View.GONE);
-
-            binding.detailThumbsDisabledView.setVisibility(View.VISIBLE);
-        } else {
-            if (info.getDislikeCount() >= 0) {
-                binding.detailThumbsDownCountView.setText(Localization
-                        .shortCount(activity, info.getDislikeCount()));
-                binding.detailThumbsDownCountView.setVisibility(View.VISIBLE);
-                binding.detailThumbsDownImgView.setVisibility(View.VISIBLE);
-            } else {
-                binding.detailThumbsDownCountView.setVisibility(View.GONE);
-                binding.detailThumbsDownImgView.setVisibility(View.GONE);
-            }
-
-            if (info.getLikeCount() >= 0) {
-                binding.detailThumbsUpCountView.setText(Localization.shortCount(activity,
-                        info.getLikeCount()));
-                binding.detailThumbsUpCountView.setVisibility(View.VISIBLE);
-                binding.detailThumbsUpImgView.setVisibility(View.VISIBLE);
-            } else {
-                binding.detailThumbsUpCountView.setVisibility(View.GONE);
-                binding.detailThumbsUpImgView.setVisibility(View.GONE);
-            }
-            binding.detailThumbsDisabledView.setVisibility(View.GONE);
-        }
-
-        if (info.getDuration() > 0) {
-            binding.detailDurationView.setText(Localization.getDurationString(info.getDuration()));
-            binding.detailDurationView.setBackgroundColor(
-                    ContextCompat.getColor(activity, R.color.duration_background_color));
-            animate(binding.detailDurationView, true, 100);
-        } else if (info.getStreamType() == StreamType.LIVE_STREAM) {
-            binding.detailDurationView.setText(R.string.duration_live);
-            binding.detailDurationView.setBackgroundColor(
-                    ContextCompat.getColor(activity, R.color.live_duration_background_color));
-            animate(binding.detailDurationView, true, 100);
-        } else {
-            binding.detailDurationView.setVisibility(View.GONE);
-        }
-
-        binding.detailTitleRootLayout.setClickable(true);
-        binding.detailToggleSecondaryControlsView.setRotation(0);
-        binding.detailToggleSecondaryControlsView.setVisibility(View.VISIBLE);
-        binding.detailSecondaryControlPanel.setVisibility(View.GONE);
-
+        page.show(requireContext(), info,
+                MetaInfoText.of(requireContext(), info.getMetaInfo(), disposables));
         checkUpdateProgressInfo(info);
-        CoilHelper.INSTANCE.loadDetailsThumbnail(binding.detailThumbnailImageView,
-                info.getThumbnails());
-        showMetaInfoInTextView(info.getMetaInfo(), binding.detailMetaInfoTextView,
-                binding.detailMetaInfoSeparator, disposables);
 
         if (!isPlayerAvailable() || player.isStopped()) {
             updateOverlayData(info.getName(), info.getUploaderName(), info.getThumbnails());
@@ -1627,71 +1515,6 @@ public final class VideoDetailFragment
                         "Some info not extracted: " + info.getUrl(), info));
             }
         }
-
-        binding.detailControlsDownload.setVisibility(
-                StreamTypeUtil.isLiveStream(info.getStreamType()) ? View.GONE : View.VISIBLE);
-        binding.detailControlsBackground.setVisibility(
-                info.getAudioStreams().isEmpty() && info.getVideoStreams().isEmpty()
-                        ? View.GONE : View.VISIBLE);
-
-        final boolean noVideoStreams =
-                info.getVideoStreams().isEmpty() && info.getVideoOnlyStreams().isEmpty();
-        binding.detailControlsPopup.setVisibility(noVideoStreams ? View.GONE : View.VISIBLE);
-        binding.detailThumbnailPlayButton.setImageResource(
-                noVideoStreams ? R.drawable.ic_headset_shadow : R.drawable.ic_play_arrow_shadow);
-    }
-
-    private void displayUploaderAsSubChannel(final StreamInfo info) {
-        binding.detailSubChannelTextView.setText(info.getUploaderName());
-        binding.detailSubChannelTextView.setVisibility(View.VISIBLE);
-        binding.detailSubChannelTextView.setSelected(true);
-
-        if (info.getUploaderSubscriberCount() > -1) {
-            binding.detailUploaderTextView.setText(
-                    Localization.shortSubscriberCount(activity, info.getUploaderSubscriberCount()));
-            binding.detailUploaderTextView.setVisibility(View.VISIBLE);
-        } else {
-            binding.detailUploaderTextView.setVisibility(View.GONE);
-        }
-
-        CoilHelper.INSTANCE.loadAvatar(binding.detailSubChannelThumbnailView,
-                info.getUploaderAvatars());
-        binding.detailSubChannelThumbnailView.setVisibility(View.VISIBLE);
-        binding.detailUploaderThumbnailView.setVisibility(View.GONE);
-    }
-
-    private void displayBothUploaderAndSubChannel(final StreamInfo info) {
-        binding.detailSubChannelTextView.setText(info.getSubChannelName());
-        binding.detailSubChannelTextView.setVisibility(View.VISIBLE);
-        binding.detailSubChannelTextView.setSelected(true);
-
-        final StringBuilder subText = new StringBuilder();
-        if (!isEmpty(info.getUploaderName())) {
-            subText.append(
-                    String.format(getString(R.string.video_detail_by), info.getUploaderName()));
-        }
-        if (info.getUploaderSubscriberCount() > -1) {
-            if (subText.length() > 0) {
-                subText.append(Localization.DOT_SEPARATOR);
-            }
-            subText.append(
-                    Localization.shortSubscriberCount(activity, info.getUploaderSubscriberCount()));
-        }
-
-        if (subText.length() > 0) {
-            binding.detailUploaderTextView.setText(subText);
-            binding.detailUploaderTextView.setVisibility(View.VISIBLE);
-            binding.detailUploaderTextView.setSelected(true);
-        } else {
-            binding.detailUploaderTextView.setVisibility(View.GONE);
-        }
-
-        CoilHelper.INSTANCE.loadAvatar(binding.detailSubChannelThumbnailView,
-                info.getSubChannelAvatars());
-        binding.detailSubChannelThumbnailView.setVisibility(View.VISIBLE);
-        CoilHelper.INSTANCE.loadAvatar(binding.detailUploaderThumbnailView,
-                info.getUploaderAvatars());
-        binding.detailUploaderThumbnailView.setVisibility(View.VISIBLE);
     }
 
     public void openDownloadDialog() {
@@ -1717,8 +1540,7 @@ public final class VideoDetailFragment
             positionSubscriber.dispose();
         }
         if (!getResumePlaybackEnabled(activity)) {
-            binding.positionView.setVisibility(View.GONE);
-            binding.detailPositionView.setVisibility(View.GONE);
+            page.clearPosition();
             return;
         }
         final HistoryRecordManager recordManager = new HistoryRecordManager(requireContext());
@@ -1731,36 +1553,15 @@ public final class VideoDetailFragment
                             state.getProgressMillis(), info.getDuration() * 1000);
                 }, e -> {
                     // impossible since the onErrorComplete()
-                }, () -> {
-                    binding.positionView.setVisibility(View.GONE);
-                    binding.detailPositionView.setVisibility(View.GONE);
-                });
+                }, page::clearPosition);
     }
 
     private void updatePlaybackProgress(final long progress, final long duration) {
         if (!getResumePlaybackEnabled(activity)) {
             return;
         }
-        final int progressSeconds = (int) TimeUnit.MILLISECONDS.toSeconds(progress);
-        final int durationSeconds = (int) TimeUnit.MILLISECONDS.toSeconds(duration);
-        // If the old and the new progress values have a big difference then use animation.
-        // Otherwise don't because it affects CPU
-        final int progressDifference = Math.abs(binding.positionView.getProgress()
-                - progressSeconds);
-        binding.positionView.setMax(durationSeconds);
-        if (progressDifference > 2) {
-            binding.positionView.setProgressAnimated(progressSeconds);
-        } else {
-            binding.positionView.setProgress(progressSeconds);
-        }
-        final String position = Localization.getDurationString(progressSeconds);
-        if (position != binding.detailPositionView.getText()) {
-            binding.detailPositionView.setText(position);
-        }
-        if (binding.positionView.getVisibility() != View.VISIBLE) {
-            animate(binding.positionView, true, 100);
-            animate(binding.detailPositionView, true, 100);
-        }
+        page.showPosition(TimeUnit.MILLISECONDS.toSeconds(progress),
+                TimeUnit.MILLISECONDS.toSeconds(duration));
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -1818,19 +1619,7 @@ public final class VideoDetailFragment
                                  final int repeatMode,
                                  final boolean shuffled,
                                  final PlaybackParameters parameters) {
-        setOverlayPlayPauseImage(player != null && player.isPlaying());
-
-        switch (state) {
-            case Player.STATE_PLAYING:
-                if (binding.positionView.getAlpha() != 1.0f
-                        && player.getPlayQueue() != null
-                        && player.getPlayQueue().getItem() != null
-                        && player.getPlayQueue().getItem().getUrl().equals(url)) {
-                    animate(binding.positionView, true, 100);
-                    animate(binding.detailPositionView, true, 100);
-                }
-                break;
-        }
+        miniPlayer.setPlaying(player != null && player.isPlaying());
     }
 
     @Override
@@ -1842,6 +1631,7 @@ public final class VideoDetailFragment
             return;
         }
 
+        miniPlayer.showProgress(currentProgress, duration);
         if (player.getPlayQueue().getItem().getUrl().equals(url)) {
             updatePlaybackProgress(currentProgress, duration);
         }
@@ -1891,7 +1681,7 @@ public final class VideoDetailFragment
     public void onServiceStopped() {
         // the binding could be null at this point, if the app is finishing
         if (binding != null) {
-            setOverlayPlayPauseImage(false);
+            miniPlayer.setPlaying(false);
             if (currentInfo != null) {
                 updateOverlayData(currentInfo.getName(),
                         currentInfo.getUploaderName(),
@@ -1912,7 +1702,7 @@ public final class VideoDetailFragment
 
         if (fullscreen) {
             hideSystemUiIfNeeded();
-            binding.overlayPlayPauseButton.requestFocus();
+            binding.getRoot().requestFocus();
         } else {
             showSystemUi();
         }
@@ -1955,19 +1745,7 @@ public final class VideoDetailFragment
      * */
     @Override
     public void onMoreOptionsLongClicked() {
-        final CoordinatorLayout.LayoutParams params =
-                (CoordinatorLayout.LayoutParams) binding.appBarLayout.getLayoutParams();
-        final AppBarLayout.Behavior behavior = (AppBarLayout.Behavior) params.getBehavior();
-        final ValueAnimator valueAnimator = ValueAnimator
-                .ofInt(0, -binding.playerPlaceholder.getHeight());
-        valueAnimator.setInterpolator(new DecelerateInterpolator());
-        valueAnimator.addUpdateListener(animation -> {
-            behavior.setTopAndBottomOffset((int) animation.getAnimatedValue());
-            binding.appBarLayout.requestLayout();
-        });
-        valueAnimator.setInterpolator(new DecelerateInterpolator());
-        valueAnimator.setDuration(500);
-        valueAnimator.start();
+        binding.appBarLayout.setExpanded(false, true);
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -1983,15 +1761,7 @@ public final class VideoDetailFragment
             return;
         }
 
-        // Prevent jumping of the player on devices with cutout
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            activity.getWindow().getAttributes().layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
-        }
-        activity.getWindow().getDecorView().setSystemUiVisibility(0);
-        activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-        activity.getWindow().setStatusBarColor(ThemeHelper.resolveColorFromAttr(
-                requireContext(), android.R.attr.colorPrimary));
+        getSystemBars().show(WindowInsetsCompat.Type.systemBars());
     }
 
     private void hideSystemUi() {
@@ -2003,30 +1773,19 @@ public final class VideoDetailFragment
             return;
         }
 
-        // Prevent jumping of the player on devices with cutout
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            activity.getWindow().getAttributes().layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-        }
-        int visibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+        final WindowInsetsControllerCompat bars = getSystemBars();
+        bars.setSystemBarsBehavior(
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        // the status bar belongs to all windows if there are several
+        bars.hide(DeviceUtils.isInMultiWindow(activity)
+                ? WindowInsetsCompat.Type.navigationBars()
+                : WindowInsetsCompat.Type.systemBars());
+    }
 
-        // In multiWindow mode status bar is not transparent for devices with cutout
-        // if I include this flag. So without it is better in this case
-        final boolean isInMultiWindow = DeviceUtils.isInMultiWindow(activity);
-        if (!isInMultiWindow) {
-            visibility |= View.SYSTEM_UI_FLAG_FULLSCREEN;
-        }
-        activity.getWindow().getDecorView().setSystemUiVisibility(visibility);
-
-        if (isInMultiWindow || isFullscreen()) {
-            activity.getWindow().setStatusBarColor(Color.TRANSPARENT);
-            activity.getWindow().setNavigationBarColor(Color.TRANSPARENT);
-        }
-        activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+    @NonNull
+    private WindowInsetsControllerCompat getSystemBars() {
+        final Window window = activity.getWindow();
+        return WindowCompat.getInsetsController(window, window.getDecorView());
     }
 
     // Listener implementation
@@ -2086,30 +1845,6 @@ public final class VideoDetailFragment
         }
     }
 
-    /**
-     * Make changes to the UI to accommodate for better usability on bigger screens such as TVs
-     * or in Android's desktop mode (DeX etc).
-     */
-    private void accommodateForTvAndDesktopMode() {
-        if (DeviceUtils.isTv(getContext())) {
-            // remove ripple effects from detail controls
-            final int transparent = ContextCompat.getColor(requireContext(),
-                    R.color.transparent_background_color);
-            binding.detailControlsPlaylistAppend.setBackgroundColor(transparent);
-            binding.detailControlsBackground.setBackgroundColor(transparent);
-            binding.detailControlsPopup.setBackgroundColor(transparent);
-            binding.detailControlsDownload.setBackgroundColor(transparent);
-            binding.detailControlsShare.setBackgroundColor(transparent);
-            binding.detailControlsOpenInBrowser.setBackgroundColor(transparent);
-            binding.detailControlsPlayWithKodi.setBackgroundColor(transparent);
-        }
-        if (DeviceUtils.isDesktopMode(getContext())) {
-            // Remove the "hover" overlay (since it is visible on all mouse events and interferes
-            // with the video content being played)
-            binding.detailThumbnailRootLayout.setForeground(null);
-        }
-    }
-
     private void checkLandscape() {
         if ((!player.isPlaying() && player.getPlayQueue() != playQueue)
                 || player.getPlayQueue() == null) {
@@ -2160,25 +1895,14 @@ public final class VideoDetailFragment
     }
 
     private void showClearingQueueConfirmation(final Runnable onAllow) {
-        new AlertDialog.Builder(activity)
-                .setTitle(R.string.clear_queue_confirmation_description)
-                .setNegativeButton(R.string.cancel, null)
-                .setPositiveButton(R.string.ok, (dialog, which) -> {
-                    onAllow.run();
-                    dialog.dismiss();
-                })
-                .show();
+        TunnelDialogs.ask(activity, getString(R.string.clear_queue_confirmation_description),
+                null, getString(R.string.ok), onAllow);
     }
 
     private void showExternalVideoPlaybackDialog() {
         if (currentInfo == null) {
             return;
         }
-
-        final AlertDialog.Builder builder = new AlertDialog.Builder(activity);
-        builder.setTitle(R.string.select_quality_external_players);
-        builder.setNeutralButton(R.string.open_in_browser, (dialog, i) ->
-                ShareUtils.openUrlInBrowser(requireActivity(), url));
 
         final List<VideoStream> videoStreamsForExternalPlayers =
                 ListHelper.getSortedStreamVideosList(
@@ -2189,32 +1913,34 @@ public final class VideoDetailFragment
                         false
                 );
 
+        final String question = getString(R.string.select_quality_external_players);
         if (videoStreamsForExternalPlayers.isEmpty()) {
-            builder.setMessage(R.string.no_video_streams_available_for_external_players);
-            builder.setPositiveButton(R.string.ok, null);
-
-        } else {
-            final int selectedVideoStreamIndexForExternalPlayers =
-                    ListHelper.getDefaultResolutionIndex(activity, videoStreamsForExternalPlayers);
-            final CharSequence[] resolutions = videoStreamsForExternalPlayers.stream()
-                    .map(VideoStream::getResolution).toArray(CharSequence[]::new);
-
-            builder.setSingleChoiceItems(resolutions, selectedVideoStreamIndexForExternalPlayers,
-                    null);
-            builder.setNegativeButton(R.string.cancel, null);
-            builder.setPositiveButton(R.string.ok, (dialog, i) -> {
-                final int index = ((AlertDialog) dialog).getListView().getCheckedItemPosition();
-                // We don't have to manage the index validity because if there is no stream
-                // available for external players, this code will be not executed and if there is
-                // no stream which matches the default resolution, 0 is returned by
-                // ListHelper.getDefaultResolutionIndex.
-                // The index cannot be outside the bounds of the list as its always between 0 and
-                // the list size - 1, .
-                startOnExternalPlayer(activity, currentInfo,
-                        videoStreamsForExternalPlayers.get(index));
-            });
+            TunnelDialogs.ask(activity, question,
+                    getString(R.string.no_video_streams_available_for_external_players),
+                    getString(R.string.open_in_browser),
+                    () -> ShareUtils.openUrlInBrowser(requireActivity(), url));
+            return;
         }
-        builder.show();
+
+        final int usual =
+                ListHelper.getDefaultResolutionIndex(activity, videoStreamsForExternalPlayers);
+        final List<Choice> choices = new ArrayList<>();
+        for (int i = 0; i < videoStreamsForExternalPlayers.size(); i++) {
+            final VideoStream stream = videoStreamsForExternalPlayers.get(i);
+            choices.add(externalChoice(stream.getResolution(), i == usual, stream));
+        }
+        choices.add(choice(R.string.open_in_browser, WindTunnelIcons.INSTANCE.getExternal(),
+                info -> ShareUtils.openUrlInBrowser(requireActivity(), url)));
+        TunnelDialogs.choose(activity, question, currentInfo.getName(), choices);
+    }
+
+    @NonNull
+    private Choice externalChoice(@NonNull final String label, final boolean isUsual,
+                                  @NonNull final Stream stream) {
+        return new Choice(label, null, isUsual, () -> {
+            withInfo(info -> startOnExternalPlayer(activity, info, stream));
+            return Unit.INSTANCE;
+        });
     }
 
     private void showExternalAudioPlaybackDialog() {
@@ -2233,24 +1959,18 @@ public final class VideoDetailFragment
         } else if (audioTracks.size() == 1) {
             startOnExternalPlayer(activity, currentInfo, audioTracks.get(0));
         } else {
-            final int selectedAudioStream =
-                    ListHelper.getDefaultAudioFormat(activity, audioTracks);
-            final CharSequence[] trackNames = audioTracks.stream()
-                    .map(audioStream -> Localization.audioTrackName(activity, audioStream))
-                    .toArray(CharSequence[]::new);
-
-            new AlertDialog.Builder(activity)
-                    .setTitle(R.string.select_audio_track_external_players)
-                    .setNeutralButton(R.string.open_in_browser, (dialog, i) ->
-                            ShareUtils.openUrlInBrowser(requireActivity(), url))
-                    .setSingleChoiceItems(trackNames, selectedAudioStream, null)
-                    .setNegativeButton(R.string.cancel, null)
-                    .setPositiveButton(R.string.ok, (dialog, i) -> {
-                        final int index = ((AlertDialog) dialog).getListView()
-                                .getCheckedItemPosition();
-                        startOnExternalPlayer(activity, currentInfo, audioTracks.get(index));
-                    })
-                    .show();
+            final int usual = ListHelper.getDefaultAudioFormat(activity, audioTracks);
+            final List<Choice> choices = new ArrayList<>();
+            for (int i = 0; i < audioTracks.size(); i++) {
+                final AudioStream stream = audioTracks.get(i);
+                choices.add(externalChoice(Localization.audioTrackName(activity, stream),
+                        i == usual, stream));
+            }
+            choices.add(choice(R.string.open_in_browser, WindTunnelIcons.INSTANCE.getExternal(),
+                    info -> ShareUtils.openUrlInBrowser(requireActivity(), url)));
+            TunnelDialogs.choose(activity,
+                    getString(R.string.select_audio_track_external_players),
+                    currentInfo.getName(), choices);
         }
     }
 
@@ -2282,23 +2002,22 @@ public final class VideoDetailFragment
     private void moveFocusToMainFragment(final boolean toMain) {
         setupBrightness();
         final ViewGroup mainFragment = requireActivity().findViewById(R.id.fragment_holder);
-        // Hamburger button steels a focus even under bottomSheet
-        final Toolbar toolbar = requireActivity().findViewById(R.id.toolbar);
+        final ViewGroup mainTabs = requireActivity().findViewById(R.id.bottom_tabs);
         final int afterDescendants = ViewGroup.FOCUS_AFTER_DESCENDANTS;
         final int blockDescendants = ViewGroup.FOCUS_BLOCK_DESCENDANTS;
         if (toMain) {
             mainFragment.setDescendantFocusability(afterDescendants);
-            toolbar.setDescendantFocusability(afterDescendants);
+            mainTabs.setDescendantFocusability(afterDescendants);
             ((ViewGroup) requireView()).setDescendantFocusability(blockDescendants);
             // Only focus the mainFragment if the mainFragment (e.g. search-results)
-            // or the toolbar (e.g. Textfield for search) don't have focus.
+            // doesn't have focus (e.g. Textfield for search).
             // This was done to fix problems with the keyboard input, see also #7490
-            if (!mainFragment.hasFocus() && !toolbar.hasFocus()) {
+            if (!mainFragment.hasFocus()) {
                 mainFragment.requestFocus();
             }
         } else {
             mainFragment.setDescendantFocusability(blockDescendants);
-            toolbar.setDescendantFocusability(blockDescendants);
+            mainTabs.setDescendantFocusability(blockDescendants);
             ((ViewGroup) requireView()).setDescendantFocusability(afterDescendants);
             // Only focus the player if it not already has focus
             if (!binding.getRoot().hasFocus()) {
@@ -2309,26 +2028,26 @@ public final class VideoDetailFragment
 
     /**
      * When the mini player exists the view underneath it is not touchable.
-     * Bottom padding should be equal to the mini player's height in this case
+     * The pages leave as much room at their end as it takes, see {@link PageRoom}.
      *
      * @param showMore whether main fragment should be expanded or not
      */
     private void manageSpaceAtTheBottom(final boolean showMore) {
-        final int peekHeight = getResources().getDimensionPixelSize(R.dimen.mini_player_height);
-        final ViewGroup holder = requireActivity().findViewById(R.id.fragment_holder);
-        final int newBottomPadding;
-        if (showMore) {
-            newBottomPadding = 0;
-        } else {
-            newBottomPadding = peekHeight;
-        }
-        if (holder.getPaddingBottom() == newBottomPadding) {
-            return;
-        }
-        holder.setPadding(holder.getPaddingLeft(),
-                holder.getPaddingTop(),
-                holder.getPaddingRight(),
-                newBottomPadding);
+        PageRoom.INSTANCE.setMiniPlayerHeight(showMore ? 0 : getMiniPlayerHeight()
+                / getResources().getDisplayMetrics().density);
+    }
+
+    private int getMiniPlayerHeight() {
+        return getResources().getDimensionPixelSize(R.dimen.mini_player_height);
+    }
+
+    /**
+     * @return how much of this page stays visible when it is pushed down: the mini player, and what
+     *         lies behind the tabs below it
+     */
+    private int getPeekHeight() {
+        return getMiniPlayerHeight() + (activity instanceof MainActivity
+                ? ((MainActivity) activity).getTabsHeight() : 0);
     }
 
     private void setupBottomPlayer() {
@@ -2341,16 +2060,11 @@ public final class VideoDetailFragment
         bottomSheetBehavior.setState(lastStableBottomSheetState);
         updateBottomSheetState(lastStableBottomSheetState);
 
-        final int peekHeight = getResources().getDimensionPixelSize(R.dimen.mini_player_height);
         if (bottomSheetState != BottomSheetBehavior.STATE_HIDDEN) {
             manageSpaceAtTheBottom(false);
-            bottomSheetBehavior.setPeekHeight(peekHeight);
-            if (bottomSheetState == BottomSheetBehavior.STATE_COLLAPSED) {
-                binding.overlayLayout.setAlpha(MAX_OVERLAY_ALPHA);
-            } else if (bottomSheetState == BottomSheetBehavior.STATE_EXPANDED) {
-                binding.overlayLayout.setAlpha(0);
-                setOverlayElementsClickable(false);
-            }
+            bottomSheetBehavior.setPeekHeight(getPeekHeight());
+            fadeBetweenPageAndMiniPlayer(
+                    bottomSheetState == BottomSheetBehavior.STATE_COLLAPSED ? 0 : 1);
         }
 
         bottomSheetCallback = new BottomSheetBehavior.BottomSheetCallback() {
@@ -2364,16 +2078,14 @@ public final class VideoDetailFragment
                         manageSpaceAtTheBottom(true);
 
                         bottomSheetBehavior.setPeekHeight(0);
+                        fadeBetweenPageAndMiniPlayer(0);
                         cleanUp();
                         break;
                     case BottomSheetBehavior.STATE_EXPANDED:
                         moveFocusToMainFragment(false);
                         manageSpaceAtTheBottom(false);
 
-                        bottomSheetBehavior.setPeekHeight(peekHeight);
-                        // Disable click because overlay buttons located on top of buttons
-                        // from the player
-                        setOverlayElementsClickable(false);
+                        bottomSheetBehavior.setPeekHeight(getPeekHeight());
                         hideSystemUiIfNeeded();
                         // Conditions when the player should be expanded to fullscreen
                         if (DeviceUtils.isLandscape(requireContext())
@@ -2390,10 +2102,7 @@ public final class VideoDetailFragment
                         moveFocusToMainFragment(true);
                         manageSpaceAtTheBottom(false);
 
-                        bottomSheetBehavior.setPeekHeight(peekHeight);
-
-                        // Re-enable clicks
-                        setOverlayElementsClickable(true);
+                        bottomSheetBehavior.setPeekHeight(getPeekHeight());
                         if (isPlayerAvailable()) {
                             player.UIs().get(MainPlayerUi.class)
                                     .ifPresent(MainPlayerUi::closeItemsList);
@@ -2441,25 +2150,14 @@ public final class VideoDetailFragment
                         || player.getPlayQueue().isEmpty();
         if (binding != null) {
             // binding is null when rotating the device...
-            binding.overlayPlayQueueButton.setVisibility(
-                    isPlayQueueEmpty ? View.GONE : View.VISIBLE);
+            miniPlayer.setHasQueue(!isPlayQueueEmpty);
         }
     }
 
     private void updateOverlayData(@Nullable final String overlayTitle,
                                    @Nullable final String uploader,
                                    @NonNull final List<Image> thumbnails) {
-        binding.overlayTitleTextView.setText(isEmpty(overlayTitle) ? "" : overlayTitle);
-        binding.overlayChannelTextView.setText(isEmpty(uploader) ? "" : uploader);
-        binding.overlayThumbnail.setImageDrawable(null);
-        CoilHelper.INSTANCE.loadDetailsThumbnail(binding.overlayThumbnail, thumbnails);
-    }
-
-    private void setOverlayPlayPauseImage(final boolean playerIsPlaying) {
-        final int drawable = playerIsPlaying
-                ? R.drawable.ic_pause
-                : R.drawable.ic_play_arrow;
-        binding.overlayPlayPauseButton.setImageResource(drawable);
+        miniPlayer.show(overlayTitle, uploader, thumbnails);
     }
 
     private void setOverlayLook(final AppBarLayout appBar,
@@ -2470,22 +2168,25 @@ public final class VideoDetailFragment
         if (behavior == null || slideOffset < 0) {
             return;
         }
-        binding.overlayLayout.setAlpha(Math.min(MAX_OVERLAY_ALPHA, 1 - slideOffset));
+        fadeBetweenPageAndMiniPlayer(slideOffset);
         // These numbers are not special. They just do a cool transition
         behavior.setTopAndBottomOffset(
-                (int) (-binding.detailThumbnailImageView.getHeight() * 2 * (1 - slideOffset) / 3));
+                (int) (-binding.detailThumbnail.getHeight() * 2 * (1 - slideOffset) / 3));
         appBar.requestLayout();
     }
 
-    private void setOverlayElementsClickable(final boolean enable) {
-        binding.overlayThumbnail.setClickable(enable);
-        binding.overlayThumbnail.setLongClickable(enable);
-        binding.overlayMetadataLayout.setClickable(enable);
-        binding.overlayMetadataLayout.setLongClickable(enable);
-        binding.overlayButtonsLayout.setClickable(enable);
-        binding.overlayPlayQueueButton.setClickable(enable);
-        binding.overlayPlayPauseButton.setClickable(enable);
-        binding.overlayCloseButton.setClickable(enable);
+    /**
+     * @param opened how far this page has been pulled up, from 0 to 1
+     */
+    private void fadeBetweenPageAndMiniPlayer(final float opened) {
+        final float shown = Math.max(0, Math.min(1, opened * PAGE_FADE));
+        binding.detailColumns.setAlpha(shown);
+        binding.overlayLayout.setAlpha(1 - shown);
+        // it lies on top of the player's buttons, so it must not be there when it cannot be seen
+        binding.overlayLayout.setVisibility(shown == 1 ? View.INVISIBLE : View.VISIBLE);
+        if (activity instanceof MainActivity) {
+            ((MainActivity) activity).onVideoPageSlide(opened);
+        }
     }
 
     // helpers to check the state of player and playerService

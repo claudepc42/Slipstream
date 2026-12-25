@@ -1,12 +1,6 @@
 package org.schabi.newpipe.fragments.list.comments;
 
-import android.os.Bundle;
-import android.view.LayoutInflater;
-import android.view.Menu;
-import android.view.MenuInflater;
 import android.view.View;
-import android.view.ViewGroup;
-import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -17,17 +11,13 @@ import org.schabi.newpipe.extractor.ListExtractor;
 import org.schabi.newpipe.extractor.comments.CommentsInfo;
 import org.schabi.newpipe.extractor.comments.CommentsInfoItem;
 import org.schabi.newpipe.fragments.list.BaseListInfoFragment;
-import org.schabi.newpipe.info_list.ItemViewMode;
-import org.schabi.newpipe.ktx.ViewUtils;
 import org.schabi.newpipe.util.ExtractorHelper;
+import org.schabi.newpipe.util.NavigationHelper;
 
 import io.reactivex.rxjava3.core.Single;
-import io.reactivex.rxjava3.disposables.CompositeDisposable;
 
-public class CommentsFragment extends BaseListInfoFragment<CommentsInfoItem, CommentsInfo> {
-    private final CompositeDisposable disposables = new CompositeDisposable();
-
-    private TextView emptyStateDesc;
+public class CommentsFragment extends BaseListInfoFragment<CommentsInfoItem, CommentsInfo>
+        implements CommentEvents {
 
     public static CommentsFragment getInstance(final int serviceId, final String url,
                                                final String name) {
@@ -40,28 +30,20 @@ public class CommentsFragment extends BaseListInfoFragment<CommentsInfoItem, Com
         super(UserAction.REQUESTED_COMMENTS);
     }
 
+    @NonNull
     @Override
-    protected void initViews(final View rootView, final Bundle savedInstanceState) {
-        super.initViews(rootView, savedInstanceState);
-
-        emptyStateDesc = rootView.findViewById(R.id.empty_state_desc);
-    }
-
-    /*//////////////////////////////////////////////////////////////////////////
-    // LifeCycle
-    //////////////////////////////////////////////////////////////////////////*/
-
-    @Override
-    public View onCreateView(@NonNull final LayoutInflater inflater,
-                             @Nullable final ViewGroup container,
-                             @Nullable final Bundle savedInstanceState) {
-        return inflater.inflate(R.layout.fragment_comments, container, false);
+    protected View createPage() {
+        return CommentPages.comments(this, infoItems, status, this);
     }
 
     @Override
-    public void onDestroy() {
-        super.onDestroy();
-        disposables.clear();
+    public void onAuthor(@NonNull final CommentsInfoItem comment) {
+        NavigationHelper.openCommentAuthorIfPresent(requireActivity(), comment);
+    }
+
+    @Override
+    public void onReplies(@NonNull final CommentsInfoItem comment) {
+        NavigationHelper.openCommentRepliesFragment(requireActivity(), comment);
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -85,14 +67,18 @@ public class CommentsFragment extends BaseListInfoFragment<CommentsInfoItem, Com
     @Override
     public void handleResult(@NonNull final CommentsInfo result) {
         super.handleResult(result);
+        setEmptyMessage(result);
+    }
 
-        emptyStateDesc.setText(
-                result.isCommentsDisabled()
-                        ? R.string.comments_are_disabled
-                        : R.string.no_comments);
+    @Override
+    public void showEmptyState() {
+        super.showEmptyState();
+        setEmptyMessage(currentInfo);
+    }
 
-        ViewUtils.slideUp(requireView(), 120, 150, 0.06f);
-        disposables.clear();
+    private void setEmptyMessage(@Nullable final CommentsInfo info) {
+        setEmptyStateMessage(info != null && info.isCommentsDisabled()
+                ? R.string.comments_are_disabled : R.string.no_comments);
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -102,22 +88,13 @@ public class CommentsFragment extends BaseListInfoFragment<CommentsInfoItem, Com
     @Override
     public void setTitle(final String title) { }
 
-    @Override
-    public void onCreateOptionsMenu(@NonNull final Menu menu,
-                                    @NonNull final MenuInflater inflater) { }
-
-    @Override
-    protected ItemViewMode getItemViewMode() {
-        return ItemViewMode.LIST;
-    }
-
     public boolean scrollToComment(final CommentsInfoItem comment) {
-        final int position = infoListAdapter.getItemsList().indexOf(comment);
+        final int position = infoItems.getItemsList().indexOf(comment);
         if (position < 0) {
             return false;
         }
 
-        itemsList.scrollToPosition(position);
+        infoItems.setTarget(position);
         return true;
     }
 }

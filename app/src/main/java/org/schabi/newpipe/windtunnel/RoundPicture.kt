@@ -20,6 +20,7 @@ import org.schabi.newpipe.util.image.ImageStrategy
  * The preview picture of a video, without the black bars around it, filling the given space.
  *
  * @param urls addresses to try, best first; previews in high resolution do not always exist
+ * @param trim whether to cut off black bars
  * @param missing shown instead when there is no picture
  */
 @Composable
@@ -27,6 +28,7 @@ fun VideoPicture(
     urls: List<String>,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
+    trim: Boolean = true,
     missing: @Composable () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -35,8 +37,10 @@ fun VideoPicture(
         missing()
         return
     }
-    val request = remember(urls, attempt) {
-        ImageRequest.Builder(context).data(urls[attempt]).size(Size.ORIGINAL).transformations(TrimBars).build()
+    val request = remember(urls, attempt, trim) {
+        val request = ImageRequest.Builder(context).data(urls[attempt]).size(Size.ORIGINAL)
+        if (trim) request.transformations(TrimBars)
+        request.build()
     }
     AsyncImage(
         model = request,

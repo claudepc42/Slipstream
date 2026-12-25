@@ -11,9 +11,19 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.roundToInt
 
 /** Opacity of the plain lines, repeating across the page so that they do not look ruled. */
 val LINE_OPACITY = floatArrayOf(0.2f, 0.34f, 0.24f, 0.42f, 0.28f)
+
+/** Four lines are dyed all the way down. This is their place across the page. */
+private val DYED_AT = floatArrayOf(0.25f, 0.396f, 0.542f, 0.625f)
+
+/** @return which ones of [count] lines are dyed, and how */
+fun dyesFor(count: Int, look: Look = WindTunnel): Map<Int, Color> {
+    val dyes = listOf(look.Mint, look.Coral, look.Saffron, look.Rose)
+    return DYED_AT.indices.associate { (DYED_AT[it] * (count - 1)).roundToInt() to dyes[it] }
+}
 
 /**
  * Adds one streamline to this path as a smooth curve through its samples, for the stretch between

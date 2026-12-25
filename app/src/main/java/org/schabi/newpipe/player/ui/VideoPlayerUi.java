@@ -1,10 +1,7 @@
 package org.schabi.newpipe.player.ui;
 
-import static com.google.android.exoplayer2.Player.REPEAT_MODE_ALL;
-import static com.google.android.exoplayer2.Player.REPEAT_MODE_ONE;
 import static org.schabi.newpipe.MainActivity.DEBUG;
 import static org.schabi.newpipe.ktx.ViewUtils.animate;
-import static org.schabi.newpipe.ktx.ViewUtils.animateRotation;
 import static org.schabi.newpipe.player.Player.RENDERER_UNAVAILABLE;
 import static org.schabi.newpipe.player.Player.STATE_BUFFERING;
 import static org.schabi.newpipe.player.Player.STATE_COMPLETED;
@@ -12,48 +9,28 @@ import static org.schabi.newpipe.player.Player.STATE_PAUSED;
 import static org.schabi.newpipe.player.Player.STATE_PAUSED_SEEK;
 import static org.schabi.newpipe.player.Player.STATE_PLAYING;
 import static org.schabi.newpipe.player.helper.PlayerHelper.formatSpeed;
-import static org.schabi.newpipe.player.helper.PlayerHelper.getTimeString;
-import static org.schabi.newpipe.player.helper.PlayerHelper.nextResizeModeAndSaveToPrefs;
 import static org.schabi.newpipe.player.helper.PlayerHelper.retrieveSeekDurationFromPreferences;
 
 import android.content.Intent;
-import android.content.res.Resources;
 import android.graphics.Bitmap;
-import android.graphics.Color;
-import android.graphics.PorterDuff;
-import android.graphics.PorterDuffColorFilter;
-import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.view.GestureDetector;
 import android.view.HapticFeedbackConstants;
-import android.view.Gravity;
 import android.view.KeyEvent;
-import android.view.Menu;
-import android.view.MenuItem;
 import android.view.View;
-import android.widget.LinearLayout;
-import android.widget.RelativeLayout;
-import android.widget.SeekBar;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.appcompat.content.res.AppCompatResources;
-import androidx.appcompat.view.ContextThemeWrapper;
-import androidx.appcompat.widget.AppCompatImageButton;
-import androidx.appcompat.widget.PopupMenu;
+import androidx.annotation.StringRes;
+import androidx.compose.ui.graphics.vector.ImageVector;
 import androidx.core.graphics.BitmapCompat;
-import androidx.core.graphics.Insets;
-import androidx.core.math.MathUtils;
-import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowInsetsCompat;
 
 import com.google.android.exoplayer2.C;
 import com.google.android.exoplayer2.ExoPlayer;
 import com.google.android.exoplayer2.Format;
 import com.google.android.exoplayer2.PlaybackParameters;
-import com.google.android.exoplayer2.Player.RepeatMode;
 import com.google.android.exoplayer2.Tracks;
 import com.google.android.exoplayer2.text.Cue;
 import com.google.android.exoplayer2.ui.AspectRatioFrameLayout;
@@ -68,9 +45,7 @@ import org.schabi.newpipe.extractor.stream.AudioStream;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
 import org.schabi.newpipe.extractor.stream.StreamSegment;
 import org.schabi.newpipe.extractor.stream.VideoStream;
-import org.schabi.newpipe.views.ChaptersSeekBar;
 import org.schabi.newpipe.fragments.detail.VideoDetailFragment;
-import org.schabi.newpipe.ktx.AnimationType;
 import org.schabi.newpipe.player.Player;
 import org.schabi.newpipe.player.gesture.BasePlayerGestureListener;
 import org.schabi.newpipe.player.gesture.DisplayPortion;
@@ -78,64 +53,51 @@ import org.schabi.newpipe.player.helper.PlayerHelper;
 import org.schabi.newpipe.player.mediaitem.MediaItemTag;
 import org.schabi.newpipe.player.playback.SurfaceHolderCallback;
 import org.schabi.newpipe.player.playqueue.PlayQueue;
-import org.schabi.newpipe.player.playqueue.PlayQueueItem;
-import org.schabi.newpipe.player.seekbarpreview.SeekbarPreviewThumbnailHelper;
 import org.schabi.newpipe.player.seekbarpreview.SeekbarPreviewThumbnailHolder;
 import org.schabi.newpipe.util.DeviceUtils;
 import org.schabi.newpipe.util.Localization;
 import org.schabi.newpipe.util.NavigationHelper;
-import org.schabi.newpipe.util.external_communication.KoreUtils;
-import org.schabi.newpipe.util.external_communication.ShareUtils;
-import org.schabi.newpipe.views.player.PlayerFastSeekOverlay;
+import org.schabi.newpipe.windtunnel.Choice;
+import org.schabi.newpipe.windtunnel.WindTunnelIcons;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
-public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBarChangeListener,
-        PopupMenu.OnMenuItemClickListener, PopupMenu.OnDismissListener {
+import kotlin.Unit;
+
+/**
+ * What the player in the app and the one in the popup have in common: the video and the controls on
+ * top of it. The controls are drawn by {@link PlayerOverlayKt#PlayerOverlay}; this class tells them
+ * what to show through {@link #overlay}, and does what is tapped there.
+ */
+public abstract class VideoPlayerUi extends PlayerUi implements PlayerOverlayEvents, GustEvents {
     private static final String TAG = VideoPlayerUi.class.getSimpleName();
 
     // time constants
     public static final long DEFAULT_CONTROLS_DURATION = 300; // 300 millis
     public static final long DEFAULT_CONTROLS_HIDE_TIME = 2000;  // 2 Seconds
     public static final long DPAD_CONTROLS_HIDE_TIME = 7000;  // 7 Seconds
-    public static final int SEEK_OVERLAY_DURATION = 450; // 450 millis
-
-    // other constants (TODO remove playback speeds and use normal menu for popup, too)
-    private static final float[] PLAYBACK_SPEEDS = {0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f};
-
-    private enum PlayButtonAction {
-        PLAY, PAUSE, REPLAY
-    }
 
     /*//////////////////////////////////////////////////////////////////////////
     // Views
     //////////////////////////////////////////////////////////////////////////*/
 
     protected PlayerBinding binding;
+
+    /** What lies on top of the video. */
+    @NonNull
+    protected final PlayerOverlayState overlay;
     private final Handler controlsVisibilityHandler = new Handler(Looper.getMainLooper());
     @Nullable
     private SurfaceHolderCallback surfaceHolderCallback;
     boolean surfaceIsSetup = false;
 
-
-    /*//////////////////////////////////////////////////////////////////////////
-    // Popup menus ("popup" means that they pop up, not that they belong to the popup player)
-    //////////////////////////////////////////////////////////////////////////*/
-
-    private static final int POPUP_MENU_ID_QUALITY = 69;
-    private static final int POPUP_MENU_ID_AUDIO_TRACK = 70;
-    private static final int POPUP_MENU_ID_PLAYBACK_SPEED = 79;
-    private static final int POPUP_MENU_ID_CAPTION = 89;
-
+    /** Whether there is something to choose from right now, so that the controls have to wait. */
     protected boolean isSomePopupMenuVisible = false;
-    private PopupMenu qualityPopupMenu;
-    private PopupMenu audioTrackPopupMenu;
-    protected PopupMenu playbackSpeedPopupMenu;
-    private PopupMenu captionPopupMenu;
 
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -144,17 +106,21 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
 
     private GestureDetector gestureDetector;
     private BasePlayerGestureListener playerGestureListener;
-    @Nullable
-    private View.OnLayoutChangeListener onLayoutChangeListener = null;
 
     @NonNull
     private final SeekbarPreviewThumbnailHolder seekbarPreviewThumbnailHolder =
             new SeekbarPreviewThumbnailHolder();
 
     @NonNull
-    private List<StreamSegment> currentChapters = Collections.emptyList();
+    protected List<StreamSegment> currentChapters = Collections.emptyList();
     @Nullable
     private StreamSegment lastChapterForHaptic = null;
+
+    /** Languages of the captions that come with the video. */
+    @NonNull
+    private List<String> captionLanguages = Collections.emptyList();
+    @Nullable
+    private String selectedCaptionLanguage = null;
 
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -163,255 +129,47 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
     //region Constructor, setup, destroy
 
     protected VideoPlayerUi(@NonNull final Player player,
-                            @NonNull final PlayerBinding playerBinding) {
+                            @NonNull final PlayerBinding playerBinding,
+                            final boolean isPopup) {
         super(player);
         binding = playerBinding;
+        overlay = new PlayerOverlayState(isPopup, this);
         setupFromView();
     }
 
     public void setupFromView() {
-        initViews();
-        initListeners();
-        setupPlayerSeekOverlay();
-    }
-
-    private void initViews() {
         setupSubtitleView();
-
-        binding.resizeTextView
-                .setText(PlayerHelper.resizeTypeOf(context, binding.surfaceView.getResizeMode()));
-
-        binding.playbackSeekBar.getThumb()
-                .setColorFilter(new PorterDuffColorFilter(Color.RED, PorterDuff.Mode.SRC_IN));
-        binding.playbackSeekBar.getProgressDrawable()
-                .setColorFilter(new PorterDuffColorFilter(Color.RED, PorterDuff.Mode.MULTIPLY));
-
-        final ContextThemeWrapper themeWrapper = new ContextThemeWrapper(context,
-                R.style.DarkPopupMenu);
-
-        qualityPopupMenu = new PopupMenu(themeWrapper, binding.qualityTextView);
-        audioTrackPopupMenu = new PopupMenu(themeWrapper, binding.audioTrackTextView);
-        playbackSpeedPopupMenu = new PopupMenu(context, binding.playbackSpeed);
-        captionPopupMenu = new PopupMenu(themeWrapper, binding.captionTextView);
-
-        binding.progressBarLoadingPanel.getIndeterminateDrawable()
-                .setColorFilter(new PorterDuffColorFilter(Color.WHITE, PorterDuff.Mode.MULTIPLY));
-
-        binding.titleTextView.setSelected(true);
-        binding.channelTextView.setSelected(true);
-
-        // Prevent hiding of bottom sheet via swipe inside queue
-        binding.itemsList.setNestedScrollingEnabled(false);
+        PlayerOverlays.show(binding.controls, overlay);
+        initListeners();
+        overlay.getGust().setEvents(this);
+        playerGestureListener.doubleTapControls(overlay.getGust());
     }
 
     abstract BasePlayerGestureListener buildGestureListener();
 
     protected void initListeners() {
-        binding.qualityTextView.setOnClickListener(makeOnClickListener(this::onQualityClicked));
-        binding.audioTrackTextView.setOnClickListener(
-                makeOnClickListener(this::onAudioTracksClicked));
-        binding.playbackSpeed.setOnClickListener(makeOnClickListener(this::onPlaybackSpeedClicked));
-
-        binding.playbackSeekBar.setOnSeekBarChangeListener(this);
-        binding.captionTextView.setOnClickListener(makeOnClickListener(this::onCaptionClicked));
-        binding.resizeTextView.setOnClickListener(makeOnClickListener(this::onResizeClicked));
-        binding.playbackLiveSync.setOnClickListener(makeOnClickListener(player::seekToDefault));
-
         playerGestureListener = buildGestureListener();
         gestureDetector = new GestureDetector(context, playerGestureListener);
         binding.getRoot().setOnTouchListener(playerGestureListener);
-
-        binding.repeatButton.setOnClickListener(v -> onRepeatClicked());
-        binding.shuffleButton.setOnClickListener(v -> onShuffleClicked());
-
-        binding.playPauseButton.setOnClickListener(makeOnClickListener(player::playPause));
-        binding.playPreviousButton.setOnClickListener(makeOnClickListener(player::playPrevious));
-        binding.playNextButton.setOnClickListener(makeOnClickListener(player::playNext));
-
-        binding.moreOptionsButton.setOnClickListener(
-                makeOnClickListener(this::onMoreOptionsClicked));
-        binding.share.setOnClickListener(makeOnClickListener(() -> {
-            final PlayQueueItem currentItem = player.getCurrentItem();
-            if (currentItem != null) {
-                ShareUtils.shareText(context, currentItem.getTitle(),
-                        player.getVideoUrlAtCurrentTime(), currentItem.getThumbnails());
-            }
-        }));
-        binding.share.setOnLongClickListener(v -> {
-            ShareUtils.copyToClipboard(context, player.getVideoUrlAtCurrentTime());
-            return true;
-        });
-        binding.fullScreenButton.setOnClickListener(makeOnClickListener(() -> {
-            player.setRecovery();
-            NavigationHelper.playOnMainPlayer(context,
-                    Objects.requireNonNull(player.getPlayQueue()), true);
-        }));
-        binding.playWithKodi.setOnClickListener(makeOnClickListener(this::onPlayWithKodiClicked));
-        binding.openInBrowser.setOnClickListener(makeOnClickListener(this::onOpenInBrowserClicked));
-        binding.playerCloseButton.setOnClickListener(makeOnClickListener(() ->
-                // set package to this app's package to prevent the intent from being seen outside
-                context.sendBroadcast(new Intent(VideoDetailFragment.ACTION_HIDE_MAIN_PLAYER)
-                        .setPackage(App.PACKAGE_NAME))
-        ));
-        binding.switchMute.setOnClickListener(makeOnClickListener(player::toggleMute));
-
-        ViewCompat.setOnApplyWindowInsetsListener(binding.itemsListPanel, (view, windowInsets) -> {
-            final Insets cutout = windowInsets.getInsets(WindowInsetsCompat.Type.displayCutout());
-            if (!cutout.equals(Insets.NONE)) {
-                view.setPadding(cutout.left, cutout.top, cutout.right, cutout.bottom);
-            }
-            return windowInsets;
-        });
-
-        // PlaybackControlRoot already consumed window insets but we should pass them to
-        // player_overlays and fast_seek_overlay too. Without it they will be off-centered.
-        onLayoutChangeListener =
-                (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
-                    binding.playerOverlays.setPadding(v.getPaddingLeft(), v.getPaddingTop(),
-                            v.getPaddingRight(), v.getPaddingBottom());
-
-                    // If we added padding to the fast seek overlay, too, it would not go under the
-                    // system ui. Instead we apply negative margins equal to the window insets of
-                    // the opposite side, so that the view covers all of the player (overflowing on
-                    // some sides) and its center coincides with the center of other controls.
-                    final RelativeLayout.LayoutParams fastSeekParams = (RelativeLayout.LayoutParams)
-                            binding.fastSeekOverlay.getLayoutParams();
-                    fastSeekParams.leftMargin = -v.getPaddingRight();
-                    fastSeekParams.topMargin = -v.getPaddingBottom();
-                    fastSeekParams.rightMargin = -v.getPaddingLeft();
-                    fastSeekParams.bottomMargin = -v.getPaddingTop();
-                };
-        binding.playbackControlRoot.addOnLayoutChangeListener(onLayoutChangeListener);
     }
 
     protected void deinitListeners() {
-        binding.qualityTextView.setOnClickListener(null);
-        binding.audioTrackTextView.setOnClickListener(null);
-        binding.playbackSpeed.setOnClickListener(null);
-        binding.playbackSeekBar.setOnSeekBarChangeListener(null);
-        binding.captionTextView.setOnClickListener(null);
-        binding.resizeTextView.setOnClickListener(null);
-        binding.playbackLiveSync.setOnClickListener(null);
-
         binding.getRoot().setOnTouchListener(null);
         playerGestureListener = null;
         gestureDetector = null;
-
-        binding.repeatButton.setOnClickListener(null);
-        binding.shuffleButton.setOnClickListener(null);
-
-        binding.playPauseButton.setOnClickListener(null);
-        binding.playPreviousButton.setOnClickListener(null);
-        binding.playNextButton.setOnClickListener(null);
-
-        binding.moreOptionsButton.setOnClickListener(null);
-        binding.moreOptionsButton.setOnLongClickListener(null);
-        binding.share.setOnClickListener(null);
-        binding.share.setOnLongClickListener(null);
-        binding.fullScreenButton.setOnClickListener(null);
-        binding.screenRotationButton.setOnClickListener(null);
-        binding.playWithKodi.setOnClickListener(null);
-        binding.openInBrowser.setOnClickListener(null);
-        binding.playerCloseButton.setOnClickListener(null);
-        binding.switchMute.setOnClickListener(null);
-
-        ViewCompat.setOnApplyWindowInsetsListener(binding.itemsListPanel, null);
-
-        binding.playbackControlRoot.removeOnLayoutChangeListener(onLayoutChangeListener);
-    }
-
-    /**
-     * Initializes the Fast-For/Backward overlay.
-     */
-    private void setupPlayerSeekOverlay() {
-        binding.fastSeekOverlay
-                .seekSecondsSupplier(() -> retrieveSeekDurationFromPreferences(player) / 1000)
-                .performListener(new PlayerFastSeekOverlay.PerformListener() {
-
-                    @Override
-                    public void onDoubleTap() {
-                        animate(binding.fastSeekOverlay, true, SEEK_OVERLAY_DURATION);
-                    }
-
-                    @Override
-                    public void onDoubleTapEnd() {
-                        animate(binding.fastSeekOverlay, false, SEEK_OVERLAY_DURATION);
-                    }
-
-                    @NonNull
-                    @Override
-                    public FastSeekDirection getFastSeekDirection(
-                            @NonNull final DisplayPortion portion
-                    ) {
-                        if (player.exoPlayerIsNull()) {
-                            // Abort seeking
-                            playerGestureListener.endMultiDoubleTap();
-                            return FastSeekDirection.NONE;
-                        }
-                        if (portion == DisplayPortion.LEFT) {
-                            // Check if it's possible to rewind
-                            // Small puffer to eliminate infinite rewind seeking
-                            if (player.getExoPlayer().getCurrentPosition() < 500L) {
-                                return FastSeekDirection.NONE;
-                            }
-                            return FastSeekDirection.BACKWARD;
-                        } else if (portion == DisplayPortion.RIGHT) {
-                            // Check if it's possible to fast-forward
-                            if (player.getCurrentState() == STATE_COMPLETED
-                                    || player.getExoPlayer().getCurrentPosition()
-                                    >= player.getExoPlayer().getDuration()) {
-                                return FastSeekDirection.NONE;
-                            }
-                            return FastSeekDirection.FORWARD;
-                        }
-                        /* portion == DisplayPortion.MIDDLE */
-                        return FastSeekDirection.NONE;
-                    }
-
-                    @Override
-                    public void seek(final boolean forward) {
-                        playerGestureListener.keepInDoubleTapMode();
-                        if (forward) {
-                            player.fastForward();
-                        } else {
-                            player.fastRewind();
-                        }
-                    }
-                });
-        playerGestureListener.doubleTapControls(binding.fastSeekOverlay);
-    }
-
-    public void deinitPlayerSeekOverlay() {
-        binding.fastSeekOverlay
-                .seekSecondsSupplier(null)
-                .performListener(null);
     }
 
     @Override
     public void setupAfterIntent() {
         super.setupAfterIntent();
-        setupElementsVisibility();
-        setupElementsSize(context.getResources());
         binding.getRoot().setVisibility(View.VISIBLE);
-        binding.playPauseButton.requestFocus();
+        overlay.focusPlayButton();
     }
 
     @Override
     public void initPlayer() {
         super.initPlayer();
         setupVideoSurfaceIfNeeded();
-    }
-
-    @Override
-    public void initPlayback() {
-        super.initPlayback();
-
-        // #6825 - Ensure that the shuffle-button is in the correct state on the UI
-        setShuffleButton(player.getExoPlayer().getShuffleModeEnabled());
-
-        // Set repeat button to the correct UI state
-        setRepeatButton(player.getExoPlayer().getRepeatMode());
-
     }
 
     public abstract void removeViewFromParent();
@@ -425,29 +183,10 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
     @Override
     public void destroy() {
         super.destroy();
+        controlsVisibilityHandler.removeCallbacksAndMessages(null);
         binding.endScreen.setImageDrawable(null);
-        deinitPlayerSeekOverlay();
+        overlay.getGust().setEvents(null);
         deinitListeners();
-    }
-
-    protected void setupElementsVisibility() {
-        setMuteButton(player.isMuted());
-        animateRotation(binding.moreOptionsButton, DEFAULT_CONTROLS_DURATION, 0);
-    }
-
-    protected abstract void setupElementsSize(Resources resources);
-
-    protected void setupElementsSize(final int buttonsMinWidth,
-                                     final int playerTopPad,
-                                     final int controlsPad,
-                                     final int buttonsPad) {
-        binding.topControls.setPaddingRelative(controlsPad, playerTopPad, controlsPad, 0);
-        binding.bottomControls.setPaddingRelative(controlsPad, 0, controlsPad, 0);
-        binding.qualityTextView.setPadding(buttonsPad, buttonsPad, buttonsPad, buttonsPad);
-        binding.audioTrackTextView.setPadding(buttonsPad, buttonsPad, buttonsPad, buttonsPad);
-        binding.playbackSpeed.setPadding(buttonsPad, buttonsPad, buttonsPad, buttonsPad);
-        binding.playbackSpeed.setMinimumWidth(buttonsMinWidth);
-        binding.captionTextView.setPadding(buttonsPad, buttonsPad, buttonsPad, buttonsPad);
     }
     //endregion
 
@@ -528,16 +267,12 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
     public void onUpdateProgress(final int currentProgress,
                                  final int duration,
                                  final int bufferPercent) {
-
-        if (duration != binding.playbackSeekBar.getMax()) {
-            setVideoDurationToControls(duration);
-        }
+        overlay.setDurationMs(duration);
         if (player.getCurrentState() != STATE_PAUSED) {
-            updatePlayBackElementsCurrentDuration(currentProgress);
+            overlay.showPosition(currentProgress);
         }
         if (player.isLoading() || bufferPercent > 90) {
-            binding.playbackSeekBar.setSecondaryProgress(
-                    (int) (binding.playbackSeekBar.getMax() * ((float) bufferPercent / 100)));
+            overlay.setLoaded(bufferPercent / 100f);
         }
         if (DEBUG && bufferPercent % 20 == 0) { //Limit log
             Log.d(TAG, "notifyProgressUpdateToListeners() called with: "
@@ -545,145 +280,56 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
                     + "currentProgress = [" + currentProgress + "], "
                     + "duration = [" + duration + "], bufferPercent = [" + bufferPercent + "]");
         }
-        binding.playbackLiveSync.setClickable(!player.isLiveEdge());
+        overlay.setAtLiveEdge(player.isLiveEdge());
     }
 
-    /**
-     * Sets the current duration into the corresponding elements.
-     *
-     * @param currentProgress the current progress, in milliseconds
-     */
-    private void updatePlayBackElementsCurrentDuration(final int currentProgress) {
-        // Don't set seekbar progress while user is seeking
-        if (player.getCurrentState() != STATE_PAUSED_SEEK) {
-            binding.playbackSeekBar.setProgress(currentProgress);
-        }
-        binding.playbackCurrentTime.setText(getTimeString(currentProgress));
+    @Override
+    public long currentPosition() {
+        return player.exoPlayerIsNull() ? overlay.getPositionMs()
+                : Math.max(player.getExoPlayer().getCurrentPosition(), 0);
     }
 
-    /**
-     * Sets the video duration time into all control components (e.g. seekbar).
-     *
-     * @param duration the video duration, in milliseconds
-     */
-    private void setVideoDurationToControls(final int duration) {
-        binding.playbackEndTime.setText(getTimeString(duration));
-
-        binding.playbackSeekBar.setMax(duration);
-        // This is important for Android TVs otherwise it would apply the default from
-        // setMax/Min methods which is (max - min) / 20
-        binding.playbackSeekBar.setKeyProgressIncrement(
-                PlayerHelper.retrieveSeekDurationFromPreferences(player));
-    }
-
-    @Override // seekbar listener
-    public void onProgressChanged(final SeekBar seekBar, final int progress,
-                                  final boolean fromUser) {
-        // Currently we don't need method execution when fromUser is false
-        if (!fromUser) {
-            return;
-        }
+    @Override
+    public void onScrubStart() {
         if (DEBUG) {
-            Log.d(TAG, "onProgressChanged() called with: "
-                    + "seekBar = [" + seekBar + "], progress = [" + progress + "]");
-        }
-
-        binding.currentDisplaySeek.setText(getTimeString(progress));
-
-        // Seekbar Preview Thumbnail
-        SeekbarPreviewThumbnailHelper
-                .tryResizeAndSetSeekbarPreviewThumbnail(
-                        player.getContext(),
-                        seekbarPreviewThumbnailHolder.getBitmapAt(progress).orElse(null),
-                        binding.currentSeekbarPreviewThumbnail,
-                        binding.subtitleView::getWidth);
-
-        // Chapter title tooltip + haptic feedback at chapter boundaries
-        if (!currentChapters.isEmpty()) {
-            final StreamSegment chapter = getChapterAtMs(progress);
-            if (chapter != null && chapter.getTitle() != null) {
-                binding.currentChapterTitle.setText(chapter.getTitle());
-            }
-            if (chapter != lastChapterForHaptic) {
-                lastChapterForHaptic = chapter;
-                seekBar.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-            }
-        }
-
-        adjustSeekbarPreviewContainer();
-    }
-
-
-    private void adjustSeekbarPreviewContainer() {
-        try {
-            // Should only be required when an error occurred before
-            // and the layout was positioned in the center
-            binding.bottomSeekbarPreviewLayout.setGravity(Gravity.NO_GRAVITY);
-
-            // Calculate the current left position of seekbar progress in px
-            // More info: https://stackoverflow.com/q/20493577
-            final int currentSeekbarLeft =
-                    binding.playbackSeekBar.getLeft()
-                            + binding.playbackSeekBar.getPaddingLeft()
-                            + binding.playbackSeekBar.getThumb().getBounds().left;
-
-            // Calculate the (unchecked) left position of the container
-            final int uncheckedContainerLeft =
-                    currentSeekbarLeft - (binding.seekbarPreviewContainer.getWidth() / 2);
-
-            // Fix the position so it's within the boundaries
-            final int checkedContainerLeft = MathUtils.clamp(uncheckedContainerLeft,
-                    0, binding.playbackWindowRoot.getWidth()
-                            - binding.seekbarPreviewContainer.getWidth());
-
-            // See also: https://stackoverflow.com/a/23249734
-            final LinearLayout.LayoutParams params =
-                    new LinearLayout.LayoutParams(
-                            binding.seekbarPreviewContainer.getLayoutParams());
-            params.setMarginStart(checkedContainerLeft);
-            binding.seekbarPreviewContainer.setLayoutParams(params);
-        } catch (final Exception ex) {
-            Log.e(TAG, "Failed to adjust seekbarPreviewContainer", ex);
-            // Fallback - position in the middle
-            binding.bottomSeekbarPreviewLayout.setGravity(Gravity.CENTER);
-        }
-    }
-
-    @Override // seekbar listener
-    public void onStartTrackingTouch(final SeekBar seekBar) {
-        if (DEBUG) {
-            Log.d(TAG, "onStartTrackingTouch() called with: seekBar = [" + seekBar + "]");
+            Log.d(TAG, "onScrubStart() called");
         }
         if (player.getCurrentState() != STATE_PAUSED_SEEK) {
             player.changeState(STATE_PAUSED_SEEK);
         }
 
         showControls(0);
-        animate(binding.currentDisplaySeek, true, DEFAULT_CONTROLS_DURATION,
-                AnimationType.SCALE_AND_ALPHA);
-        animate(binding.currentSeekbarPreviewThumbnail, true, DEFAULT_CONTROLS_DURATION,
-                AnimationType.SCALE_AND_ALPHA);
-        if (!currentChapters.isEmpty()) {
-            animate(binding.currentChapterTitle, true, DEFAULT_CONTROLS_DURATION,
-                    AnimationType.SCALE_AND_ALPHA);
+    }
+
+    @Override
+    public void onScrub(final long ms) {
+        overlay.setPreviewPicture(
+                seekbarPreviewThumbnailHolder.getBitmapAt((int) ms).orElse(null));
+
+        // Name of the chapter + haptic feedback at chapter boundaries
+        final StreamSegment chapter = getChapterAtMs(ms);
+        overlay.setPreviewChapter(chapter == null || chapter.getTitle() == null
+                ? "" : chapter.getTitle());
+        if (chapter != lastChapterForHaptic) {
+            lastChapterForHaptic = chapter;
+            binding.controls.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         }
     }
 
-    @Override // seekbar listener
-    public void onStopTrackingTouch(final SeekBar seekBar) {
+    @Override
+    public void onScrubEnd(final long ms) {
         if (DEBUG) {
-            Log.d(TAG, "onStopTrackingTouch() called with: seekBar = [" + seekBar + "]");
+            Log.d(TAG, "onScrubEnd() called with: ms = [" + ms + "]");
+        }
+        overlay.setPreviewPicture(null);
+        if (player.exoPlayerIsNull()) {
+            return;
         }
 
-        player.seekTo(seekBar.getProgress());
-        if (player.getExoPlayer().getDuration() == seekBar.getProgress()) {
+        player.seekTo(ms);
+        if (player.getExoPlayer().getDuration() == ms) {
             player.getExoPlayer().play();
         }
-
-        binding.playbackCurrentTime.setText(getTimeString(seekBar.getProgress()));
-        animate(binding.currentDisplaySeek, false, 200, AnimationType.SCALE_AND_ALPHA);
-        animate(binding.currentSeekbarPreviewThumbnail, false, 200, AnimationType.SCALE_AND_ALPHA);
-        animate(binding.currentChapterTitle, false, 200, AnimationType.SCALE_AND_ALPHA);
 
         if (player.getCurrentState() == STATE_PAUSED_SEEK) {
             player.changeState(STATE_BUFFERING);
@@ -722,7 +368,7 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
     //region Controls showing / hiding
 
     public boolean isControlsVisible() {
-        return binding != null && binding.playbackControlRoot.getVisibility() == View.VISIBLE;
+        return overlay.isShown();
     }
 
     public void showControlsThenHide() {
@@ -733,13 +379,11 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
         showOrHideButtons();
         showSystemUIPartially();
 
-        final long hideTime = binding.playbackControlRoot.isInTouchMode()
+        final long hideTime = binding.controls.isInTouchMode()
                 ? DEFAULT_CONTROLS_HIDE_TIME
                 : DPAD_CONTROLS_HIDE_TIME;
-
-        showHideShadow(true, DEFAULT_CONTROLS_DURATION);
-        animate(binding.playbackControlRoot, true, DEFAULT_CONTROLS_DURATION,
-                AnimationType.ALPHA, 0, () -> hideControls(DEFAULT_CONTROLS_DURATION, hideTime));
+        fadeControls(true, DEFAULT_CONTROLS_DURATION,
+                () -> hideControls(DEFAULT_CONTROLS_DURATION, hideTime));
     }
 
     public void showControls(final long duration) {
@@ -748,9 +392,7 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
         }
         showOrHideButtons();
         showSystemUIPartially();
-        controlsVisibilityHandler.removeCallbacksAndMessages(null);
-        showHideShadow(true, duration);
-        animate(binding.playbackControlRoot, true, duration);
+        fadeControls(true, duration, null);
     }
 
     public void hideControls(final long duration, final long delay) {
@@ -762,17 +404,29 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
         showOrHideButtons();
 
         controlsVisibilityHandler.removeCallbacksAndMessages(null);
-        controlsVisibilityHandler.postDelayed(() -> {
-            showHideShadow(false, duration);
-            animate(binding.playbackControlRoot, false, duration, AnimationType.ALPHA,
-                    0, this::hideSystemUIIfNeeded);
-        }, delay);
+        controlsVisibilityHandler.postDelayed(
+                () -> fadeControls(false, duration, this::hideSystemUIIfNeeded), delay);
     }
 
-    public void showHideShadow(final boolean show, final long duration) {
-        animate(binding.playbackControlsShadow, show, duration, AnimationType.ALPHA, 0, null);
-        animate(binding.playerTopShadow, show, duration, AnimationType.ALPHA, 0, null);
-        animate(binding.playerBottomShadow, show, duration, AnimationType.ALPHA, 0, null);
+    /**
+     * Shows or hides the controls.
+     *
+     * @param show     whether they are wanted
+     * @param duration of the animation, in milliseconds
+     * @param after    done once the controls are as wanted, unless something else happens to them
+     */
+    private void fadeControls(final boolean show, final long duration,
+                              @Nullable final Runnable after) {
+        controlsVisibilityHandler.removeCallbacksAndMessages(null);
+        final boolean isDone = overlay.isShown() == show;
+        overlay.fade(show, duration);
+        if (after != null) {
+            if (isDone) {
+                after.run();
+            } else {
+                controlsVisibilityHandler.postDelayed(after, duration);
+            }
+        }
     }
 
     protected void showOrHideButtons() {
@@ -781,13 +435,8 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
             return;
         }
 
-        final boolean showPrev = playQueue.getIndex() != 0;
-        final boolean showNext = playQueue.getIndex() + 1 != playQueue.getStreams().size();
-
-        binding.playPreviousButton.setVisibility(showPrev ? View.VISIBLE : View.INVISIBLE);
-        binding.playPreviousButton.setAlpha(showPrev ? 1.0f : 0.0f);
-        binding.playNextButton.setVisibility(showNext ? View.VISIBLE : View.INVISIBLE);
-        binding.playNextButton.setAlpha(showNext ? 1.0f : 0.0f);
+        overlay.setHasPrevious(playQueue.getIndex() != 0);
+        overlay.setHasNext(playQueue.getIndex() + 1 != playQueue.getStreams().size());
     }
 
     protected void showSystemUIPartially() {
@@ -809,25 +458,13 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
     }
 
     /**
-     * Update the play/pause button ({@link R.id.playPauseButton}) to reflect the action
-     * that will be performed when the button is clicked.
-     * @param action the action that is performed when the play/pause button is clicked
+     * @param action what the button in the middle does from now on
      */
-    private void updatePlayPauseButton(final PlayButtonAction action) {
-        final AppCompatImageButton button = binding.playPauseButton;
-        switch (action) {
-            case PLAY:
-                button.setContentDescription(context.getString(R.string.play));
-                button.setImageResource(R.drawable.ic_play_arrow);
-                break;
-            case PAUSE:
-                button.setContentDescription(context.getString(R.string.pause));
-                button.setImageResource(R.drawable.ic_pause);
-                break;
-            case REPLAY:
-                button.setContentDescription(context.getString(R.string.replay));
-                button.setImageResource(R.drawable.ic_replay);
-                break;
+    private void showPlayButton(@NonNull final PlayAction action) {
+        overlay.setPlayAction(action);
+        overlay.setArePlayButtonsShown(true);
+        if (!isAnyListViewOpen()) {
+            overlay.focusPlayButton();
         }
     }
     //endregion
@@ -841,8 +478,8 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
     @Override
     public void onPrepared() {
         super.onPrepared();
-        setVideoDurationToControls((int) player.getExoPlayer().getDuration());
-        binding.playbackSpeed.setText(formatSpeed(player.getPlaybackSpeed()));
+        overlay.setDurationMs((int) player.getExoPlayer().getDuration());
+        overlay.setSpeed(formatSpeed(player.getPlaybackSpeed()));
     }
 
     @Override
@@ -852,16 +489,12 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
         // if we are e.g. switching players, hide controls
         hideControls(DEFAULT_CONTROLS_DURATION, 0);
 
-        binding.playbackSeekBar.setEnabled(false);
-        binding.playbackSeekBar.getThumb()
-                .setColorFilter(new PorterDuffColorFilter(Color.RED, PorterDuff.Mode.SRC_IN));
-
-        binding.loadingPanel.setBackgroundColor(Color.BLACK);
-        animate(binding.loadingPanel, true, 0);
+        overlay.setCanScrub(false);
+        overlay.setLoading(PlayerLoading.VIDEO);
         animate(binding.surfaceForeground, true, 100);
 
-        updatePlayPauseButton(PlayButtonAction.PLAY);
-        animatePlayButtons(false, 100);
+        overlay.setPlayAction(PlayAction.PLAY);
+        overlay.setArePlayButtonsShown(false);
         binding.getRoot().setKeepScreenOn(false);
     }
 
@@ -871,31 +504,16 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
 
         updateStreamRelatedViews();
 
-        binding.playbackSeekBar.setEnabled(true);
-        binding.playbackSeekBar.getThumb()
-                .setColorFilter(new PorterDuffColorFilter(Color.RED, PorterDuff.Mode.SRC_IN));
-
-        binding.loadingPanel.setVisibility(View.GONE);
-
-        animate(binding.currentDisplaySeek, false, 200, AnimationType.SCALE_AND_ALPHA);
-
-        animate(binding.playPauseButton, false, 80, AnimationType.SCALE_AND_ALPHA, 0,
-                () -> {
-                    updatePlayPauseButton(PlayButtonAction.PAUSE);
-                    animatePlayButtons(true, 200);
-                    if (!isAnyListViewOpen()) {
-                        binding.playPauseButton.requestFocus();
-                    }
-                });
-
+        overlay.setCanScrub(true);
+        overlay.setLoading(PlayerLoading.NOTHING);
+        showPlayButton(PlayAction.PAUSE);
         binding.getRoot().setKeepScreenOn(true);
     }
 
     @Override
     public void onBuffering() {
         super.onBuffering();
-        binding.loadingPanel.setBackgroundColor(Color.TRANSPARENT);
-        binding.loadingPanel.setVisibility(View.VISIBLE);
+        overlay.setLoading(PlayerLoading.MORE);
         binding.getRoot().setKeepScreenOn(true);
     }
 
@@ -907,16 +525,8 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
         // during seeking/loading. This if-else check ensures that the controls aren't popping up.
         if (!playerGestureListener.isDoubleTapping()) {
             showControls(400);
-            binding.loadingPanel.setVisibility(View.GONE);
-
-            animate(binding.playPauseButton, false, 80, AnimationType.SCALE_AND_ALPHA, 0,
-                    () -> {
-                        updatePlayPauseButton(PlayButtonAction.PLAY);
-                        animatePlayButtons(true, 200);
-                        if (!isAnyListViewOpen()) {
-                            binding.playPauseButton.requestFocus();
-                        }
-                    });
+            overlay.setLoading(PlayerLoading.NOTHING);
+            showPlayButton(PlayAction.PLAY);
         }
 
         binding.getRoot().setKeepScreenOn(false);
@@ -925,7 +535,7 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
     @Override
     public void onPausedSeek() {
         super.onPausedSeek();
-        animatePlayButtons(false, 100);
+        overlay.setArePlayButtonsShown(false);
         binding.getRoot().setKeepScreenOn(true);
     }
 
@@ -933,116 +543,16 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
     public void onCompleted() {
         super.onCompleted();
 
-        animate(binding.playPauseButton, false, 0, AnimationType.SCALE_AND_ALPHA, 0,
-                () -> {
-                    updatePlayPauseButton(PlayButtonAction.REPLAY);
-                    animatePlayButtons(true, DEFAULT_CONTROLS_DURATION);
-                });
-
+        showPlayButton(PlayAction.REPLAY);
         binding.getRoot().setKeepScreenOn(false);
 
         // When a (short) video ends the elements have to display the correct values - see #6180
-        updatePlayBackElementsCurrentDuration(binding.playbackSeekBar.getMax());
+        overlay.showPosition(overlay.getDurationMs());
 
         showControls(500);
-        animate(binding.currentDisplaySeek, false, 200, AnimationType.SCALE_AND_ALPHA);
-        binding.loadingPanel.setVisibility(View.GONE);
+        overlay.setLoading(PlayerLoading.NOTHING);
         animate(binding.surfaceForeground, true, 100);
     }
-
-    private void animatePlayButtons(final boolean show, final long duration) {
-        animate(binding.playPauseButton, show, duration, AnimationType.SCALE_AND_ALPHA);
-
-        @Nullable final PlayQueue playQueue = player.getPlayQueue();
-        if (playQueue == null) {
-            return;
-        }
-
-        if (!show || playQueue.getIndex() > 0) {
-            animate(
-                    binding.playPreviousButton,
-                    show,
-                    duration,
-                    AnimationType.SCALE_AND_ALPHA);
-        }
-        if (!show || playQueue.getIndex() + 1 < playQueue.getStreams().size()) {
-            animate(
-                    binding.playNextButton,
-                    show,
-                    duration,
-                    AnimationType.SCALE_AND_ALPHA);
-        }
-    }
-    //endregion
-
-
-    /*//////////////////////////////////////////////////////////////////////////
-    // Repeat, shuffle, mute
-    //////////////////////////////////////////////////////////////////////////*/
-    //region Repeat, shuffle, mute
-
-    public void onRepeatClicked() {
-        if (DEBUG) {
-            Log.d(TAG, "onRepeatClicked() called");
-        }
-        player.cycleNextRepeatMode();
-    }
-
-    public void onShuffleClicked() {
-        if (DEBUG) {
-            Log.d(TAG, "onShuffleClicked() called");
-        }
-        player.toggleShuffleModeEnabled();
-    }
-
-    @Override
-    public void onRepeatModeChanged(@RepeatMode final int repeatMode) {
-        super.onRepeatModeChanged(repeatMode);
-
-        if (repeatMode == REPEAT_MODE_ALL) {
-            binding.repeatButton.setImageResource(
-                    com.google.android.exoplayer2.ui.R.drawable.exo_controls_repeat_all);
-        } else if (repeatMode == REPEAT_MODE_ONE) {
-            binding.repeatButton.setImageResource(
-                    com.google.android.exoplayer2.ui.R.drawable.exo_controls_repeat_one);
-        } else /* repeatMode == REPEAT_MODE_OFF */ {
-            binding.repeatButton.setImageResource(
-                    com.google.android.exoplayer2.ui.R.drawable.exo_controls_repeat_off);
-        }
-    }
-
-    @Override
-    public void onShuffleModeEnabledChanged(final boolean shuffleModeEnabled) {
-        super.onShuffleModeEnabledChanged(shuffleModeEnabled);
-        setShuffleButton(shuffleModeEnabled);
-    }
-
-    @Override
-    public void onMuteUnmuteChanged(final boolean isMuted) {
-        super.onMuteUnmuteChanged(isMuted);
-        setMuteButton(isMuted);
-    }
-
-    private void setMuteButton(final boolean isMuted) {
-        binding.switchMute.setImageDrawable(AppCompatResources.getDrawable(context, isMuted
-                ? R.drawable.ic_volume_off : R.drawable.ic_volume_up));
-    }
-
-    private void setShuffleButton(final boolean shuffled) {
-        binding.shuffleButton.setImageAlpha(shuffled ? 255 : 77);
-    }
-
-    private void setRepeatButton(final int repeatMode) {
-        final int resId = switch (repeatMode) {
-            case REPEAT_MODE_ALL
-                    -> com.google.android.exoplayer2.ui.R.drawable.exo_controls_repeat_all;
-            case REPEAT_MODE_ONE
-                    -> com.google.android.exoplayer2.ui.R.drawable.exo_controls_repeat_one;
-            default -> com.google.android.exoplayer2.ui.R.drawable.exo_controls_repeat_off;
-        };
-        binding.repeatButton.setImageResource(resId);
-    }
-
     //endregion
 
 
@@ -1054,7 +564,7 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
     @Override
     public void onPlaybackParametersChanged(@NonNull final PlaybackParameters playbackParameters) {
         super.onPlaybackParametersChanged(playbackParameters);
-        binding.playbackSpeed.setText(formatSpeed(playbackParameters.speed));
+        overlay.setSpeed(formatSpeed(playbackParameters.speed));
     }
 
     @Override
@@ -1077,47 +587,44 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
 
         updateStreamRelatedViews();
 
-        binding.titleTextView.setText(info.getName());
-        binding.channelTextView.setText(info.getUploaderName());
+        overlay.setTitle(info.getName());
+        overlay.setChannel(info.getUploaderName() == null ? "" : info.getUploaderName());
 
         this.seekbarPreviewThumbnailHolder.resetFrom(player.getContext(), info.getPreviewFrames());
 
-        // Chapter markers on seekbar
+        // Chapter markers on the timeline
         currentChapters = info.getStreamSegments() != null
                 ? info.getStreamSegments() : Collections.emptyList();
         lastChapterForHaptic = null;
-        ((ChaptersSeekBar) binding.playbackSeekBar)
-                .setChapters(currentChapters, info.getDuration());
-        binding.currentChapterTitle.setVisibility(View.GONE);
+        overlay.setMarks(currentChapters.stream()
+                .map(segment -> segment.getStartTimeSeconds() * 1000L)
+                .filter(start -> start > 0)
+                .collect(Collectors.toList()));
     }
 
     private void updateStreamRelatedViews() {
         player.getCurrentStreamInfo().ifPresent(info -> {
-            binding.qualityTextView.setVisibility(View.GONE);
-            binding.audioTrackTextView.setVisibility(View.GONE);
-            binding.playbackSpeed.setVisibility(View.GONE);
-
-            binding.playbackEndTime.setVisibility(View.GONE);
-            binding.playbackLiveSync.setVisibility(View.GONE);
+            overlay.setQuality("");
+            overlay.setAudioTrack("");
 
             switch (info.getStreamType()) {
                 case AUDIO_STREAM:
                 case POST_LIVE_AUDIO_STREAM:
                     binding.surfaceView.setVisibility(View.GONE);
                     binding.endScreen.setVisibility(View.VISIBLE);
-                    binding.playbackEndTime.setVisibility(View.VISIBLE);
+                    overlay.setLive(false);
                     break;
 
                 case AUDIO_LIVE_STREAM:
                     binding.surfaceView.setVisibility(View.GONE);
                     binding.endScreen.setVisibility(View.VISIBLE);
-                    binding.playbackLiveSync.setVisibility(View.VISIBLE);
+                    overlay.setLive(true);
                     break;
 
                 case LIVE_STREAM:
                     binding.surfaceView.setVisibility(View.VISIBLE);
                     binding.endScreen.setVisibility(View.GONE);
-                    binding.playbackLiveSync.setVisibility(View.VISIBLE);
+                    overlay.setLive(true);
                     break;
 
                 case VIDEO_STREAM:
@@ -1129,152 +636,188 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
                         break;
                     }
 
-                    buildQualityMenu();
-                    buildAudioTrackMenu();
-
-                    binding.qualityTextView.setVisibility(View.VISIBLE);
+                    showSelectedQuality();
+                    showSelectedAudioTrack();
                     binding.surfaceView.setVisibility(View.VISIBLE);
                     // fallthrough
                 default:
                     binding.endScreen.setVisibility(View.GONE);
-                    binding.playbackEndTime.setVisibility(View.VISIBLE);
+                    overlay.setLive(false);
                     break;
             }
 
-            buildPlaybackSpeedMenu();
-            binding.playbackSpeed.setVisibility(View.VISIBLE);
+            overlay.setSpeed(formatSpeed(player.getPlaybackSpeed()));
         });
+    }
+
+    private void showSelectedQuality() {
+        overlay.setQuality(player.getSelectedVideoStream()
+                .map(VideoStream::getResolution).orElse(""));
+    }
+
+    /** Only shows it if there is more than one. */
+    private void showSelectedAudioTrack() {
+        overlay.setAudioTrack(getAudioTracks().size() < 2 ? "" : player.getSelectedAudioStream()
+                .map(stream -> Localization.audioTrackName(context, stream)).orElse(""));
+    }
+
+    @NonNull
+    private List<AudioStream> getAudioTracks() {
+        return Optional.ofNullable(player.getCurrentMetadata())
+                .flatMap(MediaItemTag::getMaybeAudioTrack)
+                .map(MediaItemTag.AudioTrack::getAudioStreams)
+                .orElse(Collections.emptyList());
     }
     //endregion
 
 
     /*//////////////////////////////////////////////////////////////////////////
-    // Popup menus ("popup" means that they pop up, not that they belong to the popup player)
+    // Things to choose from
     //////////////////////////////////////////////////////////////////////////*/
-    //region Popup menus ("popup" means that they pop up, not that they belong to the popup player)
+    //region Things to choose from
 
-    private void buildQualityMenu() {
-        if (qualityPopupMenu == null) {
+    /**
+     * Shows something to choose from in a way that is possible for this kind of player.
+     *
+     * @param title    what is to be chosen
+     * @param choices  what there is to choose from
+     * @param onClosed to be called when the choices are gone, whether something was picked or not
+     */
+    protected abstract void showChoices(@NonNull String title, @NonNull List<Choice> choices,
+                                        @NonNull Runnable onClosed);
+
+    protected abstract void onPlaybackSpeedClicked();
+
+    /**
+     * Shows something to choose from. The controls stay as long as it is there.
+     *
+     * @param title   what is to be chosen
+     * @param choices what there is to choose from
+     */
+    protected void offer(@StringRes final int title, @NonNull final List<Choice> choices) {
+        if (choices.isEmpty()) {
             return;
         }
-        qualityPopupMenu.getMenu().removeGroup(POPUP_MENU_ID_QUALITY);
-
-        final List<VideoStream> availableStreams = Optional.ofNullable(player.getCurrentMetadata())
-                .flatMap(MediaItemTag::getMaybeQuality)
-                .map(MediaItemTag.Quality::getSortedVideoStreams)
-                .orElse(null);
-        if (availableStreams == null) {
-            return;
-        }
-
-        for (int i = 0; i < availableStreams.size(); i++) {
-            final VideoStream videoStream = availableStreams.get(i);
-            qualityPopupMenu.getMenu().add(POPUP_MENU_ID_QUALITY, i, Menu.NONE, MediaFormat
-                    .getNameById(videoStream.getFormatId()) + " " + videoStream.getResolution());
-        }
-        qualityPopupMenu.setOnMenuItemClickListener(this);
-        qualityPopupMenu.setOnDismissListener(this);
-
-        player.getSelectedVideoStream()
-                .ifPresent(s -> binding.qualityTextView.setText(s.getResolution()));
+        isSomePopupMenuVisible = true;
+        showChoices(context.getString(title), choices, this::onChoicesClosed);
     }
 
-    private void buildAudioTrackMenu() {
-        if (audioTrackPopupMenu == null) {
-            return;
+    /**
+     * Called when what was offered to choose from is gone.
+     */
+    protected void onChoicesClosed() {
+        isSomePopupMenuVisible = false;
+        if (player.isPlaying()) {
+            hideControls(DEFAULT_CONTROLS_DURATION, 0);
+            hideSystemUIIfNeeded();
         }
-        audioTrackPopupMenu.getMenu().removeGroup(POPUP_MENU_ID_AUDIO_TRACK);
-
-        final List<AudioStream> availableStreams = Optional.ofNullable(player.getCurrentMetadata())
-                .flatMap(MediaItemTag::getMaybeAudioTrack)
-                .map(MediaItemTag.AudioTrack::getAudioStreams)
-                .orElse(null);
-        if (availableStreams == null || availableStreams.size() < 2) {
-            return;
-        }
-
-        for (int i = 0; i < availableStreams.size(); i++) {
-            final AudioStream audioStream = availableStreams.get(i);
-            audioTrackPopupMenu.getMenu().add(POPUP_MENU_ID_AUDIO_TRACK, i, Menu.NONE,
-                    Localization.audioTrackName(context, audioStream));
-        }
-
-        player.getSelectedAudioStream()
-                .ifPresent(s -> binding.audioTrackTextView.setText(
-                        Localization.audioTrackName(context, s)));
-        binding.audioTrackTextView.setVisibility(View.VISIBLE);
-        audioTrackPopupMenu.setOnMenuItemClickListener(this);
-        audioTrackPopupMenu.setOnDismissListener(this);
     }
 
-    private void buildPlaybackSpeedMenu() {
-        if (playbackSpeedPopupMenu == null) {
-            return;
-        }
-        playbackSpeedPopupMenu.getMenu().removeGroup(POPUP_MENU_ID_PLAYBACK_SPEED);
-
-        for (int i = 0; i < PLAYBACK_SPEEDS.length; i++) {
-            playbackSpeedPopupMenu.getMenu().add(POPUP_MENU_ID_PLAYBACK_SPEED, i, Menu.NONE,
-                    formatSpeed(PLAYBACK_SPEEDS[i]));
-        }
-        binding.playbackSpeed.setText(formatSpeed(player.getPlaybackSpeed()));
-        playbackSpeedPopupMenu.setOnMenuItemClickListener(this);
-        playbackSpeedPopupMenu.setOnDismissListener(this);
-    }
-
-    private void buildCaptionMenu(@NonNull final List<String> availableLanguages) {
-        if (captionPopupMenu == null) {
-            return;
-        }
-        captionPopupMenu.getMenu().removeGroup(POPUP_MENU_ID_CAPTION);
-
-        captionPopupMenu.setOnDismissListener(this);
-
-        // Add option for turning off caption
-        final MenuItem captionOffItem = captionPopupMenu.getMenu().add(POPUP_MENU_ID_CAPTION,
-                0, Menu.NONE, R.string.caption_none);
-        captionOffItem.setOnMenuItemClickListener(menuItem -> {
-            final int textRendererIndex = player.getCaptionRendererIndex();
-            if (textRendererIndex != RENDERER_UNAVAILABLE) {
-                player.getTrackSelector().setParameters(player.getTrackSelector()
-                        .buildUponParameters().setRendererDisabled(textRendererIndex, true));
-            }
-            player.getPrefs().edit()
-                    .remove(context.getString(R.string.caption_user_set_key)).apply();
-            return true;
+    @NonNull
+    protected Choice choice(@NonNull final String label, @Nullable final ImageVector icon,
+                            final boolean isChosen, @NonNull final Runnable action) {
+        return new Choice(label, icon, isChosen, () -> {
+            action.run();
+            return Unit.INSTANCE;
         });
+    }
+
+    private void onQualityClicked() {
+        final MediaItemTag.Quality quality = Optional.ofNullable(player.getCurrentMetadata())
+                .flatMap(MediaItemTag::getMaybeQuality).orElse(null);
+        if (quality == null) {
+            return;
+        }
+
+        final List<VideoStream> streams = quality.getSortedVideoStreams();
+        final int selected = quality.getSelectedVideoStreamIndex();
+        final List<Choice> choices = new ArrayList<>();
+        for (int i = 0; i < streams.size(); i++) {
+            final String resolution = streams.get(i).getResolution();
+            final boolean isSelected = i == selected;
+            choices.add(choice(MediaFormat.getNameById(streams.get(i).getFormatId()) + " "
+                    + resolution, null, isSelected, () -> {
+                        if (!isSelected) {
+                            player.setPlaybackQuality(resolution);
+                            overlay.setQuality(resolution);
+                        }
+                    }));
+        }
+        offer(R.string.player_quality, choices);
+    }
+
+    protected void onAudioTracksClicked() {
+        final MediaItemTag.AudioTrack tracks = Optional.ofNullable(player.getCurrentMetadata())
+                .flatMap(MediaItemTag::getMaybeAudioTrack).orElse(null);
+        if (tracks == null) {
+            return;
+        }
+
+        final List<AudioStream> streams = tracks.getAudioStreams();
+        final int selected = tracks.getSelectedAudioStreamIndex();
+        final List<Choice> choices = new ArrayList<>();
+        for (int i = 0; i < streams.size(); i++) {
+            final AudioStream stream = streams.get(i);
+            final String name = Localization.audioTrackName(context, stream);
+            final boolean isSelected = i == selected;
+            choices.add(choice(name, null, isSelected, () -> {
+                if (!isSelected) {
+                    player.setAudioTrack(stream.getAudioTrackId());
+                    overlay.setAudioTrack(name);
+                }
+            }));
+        }
+        offer(R.string.audio_track, choices);
+    }
+
+    private void onCaptionClicked() {
+        final List<Choice> choices = new ArrayList<>();
+        // Add option for turning off caption
+        choices.add(choice(context.getString(R.string.caption_none), null,
+                selectedCaptionLanguage == null, () -> {
+                    final int textRendererIndex = player.getCaptionRendererIndex();
+                    if (textRendererIndex != RENDERER_UNAVAILABLE) {
+                        player.getTrackSelector().setParameters(player.getTrackSelector()
+                                .buildUponParameters().setRendererDisabled(textRendererIndex,
+                                        true));
+                    }
+                    player.getPrefs().edit()
+                            .remove(context.getString(R.string.caption_user_set_key)).apply();
+                }));
 
         // Add all available captions
-        for (int i = 0; i < availableLanguages.size(); i++) {
-            final String captionLanguage = availableLanguages.get(i);
-            final MenuItem captionItem = captionPopupMenu.getMenu().add(POPUP_MENU_ID_CAPTION,
-                    i + 1, Menu.NONE, captionLanguage);
-            captionItem.setOnMenuItemClickListener(menuItem -> {
-                final int textRendererIndex = player.getCaptionRendererIndex();
-                if (textRendererIndex != RENDERER_UNAVAILABLE) {
-                    // DefaultTrackSelector will select for text tracks in the following order.
-                    // When multiple tracks share the same rank, a random track will be chosen.
-                    // 1. ANY track exactly matching preferred language name
-                    // 2. ANY track exactly matching preferred language stem
-                    // 3. ROLE_FLAG_CAPTION track matching preferred language stem
-                    // 4. ROLE_FLAG_DESCRIBES_MUSIC_AND_SOUND track matching preferred language stem
-                    // This means if a caption track of preferred language is not available,
-                    // then an auto-generated track of that language will be chosen automatically.
-                    player.getTrackSelector().setParameters(player.getTrackSelector()
-                            .buildUponParameters()
-                            .setPreferredTextLanguages(captionLanguage,
-                                    PlayerHelper.captionLanguageStemOf(captionLanguage))
-                            .setPreferredTextRoleFlags(C.ROLE_FLAG_CAPTION)
-                            .setRendererDisabled(textRendererIndex, false));
-                    player.getPrefs().edit().putString(context.getString(
-                            R.string.caption_user_set_key), captionLanguage).apply();
-                }
-                return true;
-            });
+        for (final String language : captionLanguages) {
+            choices.add(choice(String.valueOf(language), null,
+                    Objects.equals(language, selectedCaptionLanguage), () -> {
+                        if (player.getCaptionRendererIndex() != RENDERER_UNAVAILABLE) {
+                            preferCaptions(language);
+                            player.getPrefs().edit().putString(context.getString(
+                                    R.string.caption_user_set_key), language).apply();
+                        }
+                    }));
         }
-        captionPopupMenu.setOnDismissListener(this);
+        offer(R.string.local_player_captions, choices);
+    }
 
-        // apply caption language from previous user preference
+    private void preferCaptions(final String language) {
+        // DefaultTrackSelector will select for text tracks in the following order.
+        // When multiple tracks share the same rank, a random track will be chosen.
+        // 1. ANY track exactly matching preferred language name
+        // 2. ANY track exactly matching preferred language stem
+        // 3. ROLE_FLAG_CAPTION track matching preferred language stem
+        // 4. ROLE_FLAG_DESCRIBES_MUSIC_AND_SOUND track matching preferred language stem
+        // This means if a caption track of preferred language is not available,
+        // then an auto-generated track of that language will be chosen automatically.
+        player.getTrackSelector().setParameters(player.getTrackSelector().buildUponParameters()
+                .setPreferredTextLanguages(language, PlayerHelper.captionLanguageStemOf(language))
+                .setPreferredTextRoleFlags(C.ROLE_FLAG_CAPTION)
+                .setRendererDisabled(player.getCaptionRendererIndex(), false));
+    }
+
+    /**
+     * Apply caption language from previous user preference.
+     */
+    private void applyPreferredCaptions() {
         final int textRendererIndex = player.getCaptionRendererIndex();
         if (textRendererIndex == RENDERER_UNAVAILABLE) {
             return;
@@ -1296,123 +839,8 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
         final List<String> selectedPreferredLanguages =
                 player.getTrackSelector().getParameters().preferredTextLanguages;
         if (!selectedPreferredLanguages.contains(userPreferredLanguage)) {
-            player.getTrackSelector().setParameters(player.getTrackSelector().buildUponParameters()
-                    .setPreferredTextLanguages(userPreferredLanguage,
-                            PlayerHelper.captionLanguageStemOf(userPreferredLanguage))
-                    .setPreferredTextRoleFlags(C.ROLE_FLAG_CAPTION)
-                    .setRendererDisabled(textRendererIndex, false));
+            preferCaptions(userPreferredLanguage);
         }
-    }
-
-    protected abstract void onPlaybackSpeedClicked();
-
-    private void onQualityClicked() {
-        qualityPopupMenu.show();
-        isSomePopupMenuVisible = true;
-
-        player.getSelectedVideoStream()
-                .map(s -> MediaFormat.getNameById(s.getFormatId()) + " " + s.getResolution())
-                .ifPresent(binding.qualityTextView::setText);
-    }
-
-    private void onAudioTracksClicked() {
-        audioTrackPopupMenu.show();
-        isSomePopupMenuVisible = true;
-    }
-
-    /**
-     * Called when an item of the quality selector or the playback speed selector is selected.
-     */
-    @Override
-    public boolean onMenuItemClick(@NonNull final MenuItem menuItem) {
-        if (DEBUG) {
-            Log.d(TAG, "onMenuItemClick() called with: "
-                    + "menuItem = [" + menuItem + "], "
-                    + "menuItem.getItemId = [" + menuItem.getItemId() + "]");
-        }
-
-        if (menuItem.getGroupId() == POPUP_MENU_ID_QUALITY) {
-            onQualityItemClick(menuItem);
-            return true;
-        } else if (menuItem.getGroupId() == POPUP_MENU_ID_AUDIO_TRACK) {
-            onAudioTrackItemClick(menuItem);
-            return true;
-        } else if (menuItem.getGroupId() == POPUP_MENU_ID_PLAYBACK_SPEED) {
-            final int speedIndex = menuItem.getItemId();
-            final float speed = PLAYBACK_SPEEDS[speedIndex];
-
-            player.setPlaybackSpeed(speed);
-            binding.playbackSpeed.setText(formatSpeed(speed));
-        }
-
-        return false;
-    }
-
-    private void onQualityItemClick(@NonNull final MenuItem menuItem) {
-        final int menuItemIndex = menuItem.getItemId();
-        @Nullable final MediaItemTag currentMetadata = player.getCurrentMetadata();
-        if (currentMetadata == null || currentMetadata.getMaybeQuality().isEmpty()) {
-            return;
-        }
-
-        final MediaItemTag.Quality quality = currentMetadata.getMaybeQuality().get();
-        final List<VideoStream> availableStreams = quality.getSortedVideoStreams();
-        final int selectedStreamIndex = quality.getSelectedVideoStreamIndex();
-        if (selectedStreamIndex == menuItemIndex || availableStreams.size() <= menuItemIndex) {
-            return;
-        }
-
-        final String newResolution = availableStreams.get(menuItemIndex).getResolution();
-        player.setPlaybackQuality(newResolution);
-
-        binding.qualityTextView.setText(menuItem.getTitle());
-    }
-
-    private void onAudioTrackItemClick(@NonNull final MenuItem menuItem) {
-        final int menuItemIndex = menuItem.getItemId();
-        @Nullable final MediaItemTag currentMetadata = player.getCurrentMetadata();
-        if (currentMetadata == null || currentMetadata.getMaybeAudioTrack().isEmpty()) {
-            return;
-        }
-
-        final MediaItemTag.AudioTrack audioTrack =
-                currentMetadata.getMaybeAudioTrack().get();
-        final List<AudioStream> availableStreams = audioTrack.getAudioStreams();
-        final int selectedStreamIndex = audioTrack.getSelectedAudioStreamIndex();
-        if (selectedStreamIndex == menuItemIndex || availableStreams.size() <= menuItemIndex) {
-            return;
-        }
-
-        final String newAudioTrack = availableStreams.get(menuItemIndex).getAudioTrackId();
-        player.setAudioTrack(newAudioTrack);
-
-        binding.audioTrackTextView.setText(menuItem.getTitle());
-    }
-
-    /**
-     * Called when some popup menu is dismissed.
-     */
-    @Override
-    public void onDismiss(@Nullable final PopupMenu menu) {
-        if (DEBUG) {
-            Log.d(TAG, "onDismiss() called with: menu = [" + menu + "]");
-        }
-        isSomePopupMenuVisible = false; //TODO check if this works
-        player.getSelectedVideoStream()
-                .ifPresent(s -> binding.qualityTextView.setText(s.getResolution()));
-
-        if (player.isPlaying()) {
-            hideControls(DEFAULT_CONTROLS_DURATION, 0);
-            hideSystemUIIfNeeded();
-        }
-    }
-
-    private void onCaptionClicked() {
-        if (DEBUG) {
-            Log.d(TAG, "onCaptionClicked() called");
-        }
-        captionPopupMenu.show();
-        isSomePopupMenuVisible = true;
     }
 
     public boolean isSomePopupMenuVisible() {
@@ -1434,7 +862,7 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
                 || currentTracks.isTypeSupported(C.TRACK_TYPE_TEXT, false);
         if (getPlayer().getTrackSelector().getCurrentMappedTrackInfo() == null
                 || !trackTypeTextSupported) {
-            binding.captionTextView.setVisibility(View.GONE);
+            overlay.setHasCaptions(false);
             return;
         }
 
@@ -1444,7 +872,7 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
                 .stream()
                 .filter(trackGroupInfo -> C.TRACK_TYPE_TEXT == trackGroupInfo.getType())
                 .collect(Collectors.toList());
-        final List<String> availableLanguages = textTracks.stream()
+        captionLanguages = textTracks.stream()
                 .map(Tracks.Group::getMediaTrackGroup)
                 .filter(textTrack -> textTrack.length > 0)
                 .map(textTrack -> textTrack.getFormat(0).language)
@@ -1457,16 +885,12 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
                 .map(info -> info.getMediaTrackGroup().getFormat(0))
                 .findFirst();
 
-        // Build UI
-        buildCaptionMenu(availableLanguages);
-        if (player.getTrackSelector().getParameters().getRendererDisabled(
-                player.getCaptionRendererIndex()) || selectedTracks.isEmpty()) {
-            binding.captionTextView.setText(R.string.caption_none);
-        } else {
-            binding.captionTextView.setText(selectedTracks.get().language);
-        }
-        binding.captionTextView.setVisibility(
-                availableLanguages.isEmpty() ? View.GONE : View.VISIBLE);
+        applyPreferredCaptions();
+        selectedCaptionLanguage = player.getTrackSelector().getParameters()
+                .getRendererDisabled(player.getCaptionRendererIndex())
+                ? null : selectedTracks.map(format -> format.language).orElse(null);
+        overlay.setAreCaptionsOn(selectedCaptionLanguage != null);
+        overlay.setHasCaptions(!captionLanguages.isEmpty());
     }
 
     @Override
@@ -1491,43 +915,82 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
 
 
     /*//////////////////////////////////////////////////////////////////////////
-    // Click listeners
+    // What is tapped
     //////////////////////////////////////////////////////////////////////////*/
-    //region Click listeners
+    //region What is tapped
 
     /**
-     * Create on-click listener which manages the player controls after the view on-click action.
-     *
-     * @param runnable The action to be executed.
-     * @return The view click listener.
+     * Does what was tapped, and manages the visibility of the controls after that.
      */
-    protected View.OnClickListener makeOnClickListener(@NonNull final Runnable runnable) {
-        return v -> {
-            if (DEBUG) {
-                Log.d(TAG, "onClick() called with: v = [" + v + "]");
-            }
+    @Override
+    public void onControl(@NonNull final PlayerControl control) {
+        if (DEBUG) {
+            Log.d(TAG, "onControl() called with: control = [" + control + "]");
+        }
 
-            runnable.run();
+        handle(control);
 
-            // Manages the player controls after handling the view click.
-            if (player.getCurrentState() == STATE_COMPLETED) {
-                return;
+        if (player.getCurrentState() == STATE_COMPLETED) {
+            return;
+        }
+        fadeControls(true, DEFAULT_CONTROLS_DURATION, () -> {
+            if (player.getCurrentState() == STATE_PLAYING && !isSomePopupMenuVisible) {
+                if (control == PlayerControl.PLAY
+                        // Hide controls in fullscreen immediately
+                        || (control == PlayerControl.FULL_SCREEN && isFullscreen())) {
+                    hideControls(0, 0);
+                } else {
+                    hideControls(DEFAULT_CONTROLS_DURATION, DEFAULT_CONTROLS_HIDE_TIME);
+                }
             }
-            controlsVisibilityHandler.removeCallbacksAndMessages(null);
-            showHideShadow(true, DEFAULT_CONTROLS_DURATION);
-            animate(binding.playbackControlRoot, true, DEFAULT_CONTROLS_DURATION,
-                    AnimationType.ALPHA, 0, () -> {
-                        if (player.getCurrentState() == STATE_PLAYING && !isSomePopupMenuVisible) {
-                            if (v == binding.playPauseButton
-                                    // Hide controls in fullscreen immediately
-                                    || (v == binding.screenRotationButton && isFullscreen())) {
-                                hideControls(0, 0);
-                            } else {
-                                hideControls(DEFAULT_CONTROLS_DURATION, DEFAULT_CONTROLS_HIDE_TIME);
-                            }
-                        }
-                    });
-        };
+        });
+    }
+
+    protected void handle(@NonNull final PlayerControl control) {
+        switch (control) {
+            case PLAY:
+                player.playPause();
+                break;
+            case PREVIOUS:
+                player.playPrevious();
+                break;
+            case NEXT:
+                player.playNext();
+                break;
+            case QUALITY:
+                onQualityClicked();
+                break;
+            case AUDIO_TRACK:
+                onAudioTracksClicked();
+                break;
+            case SPEED:
+                onPlaybackSpeedClicked();
+                break;
+            case CAPTIONS:
+                onCaptionClicked();
+                break;
+            case LIVE:
+                player.seekToDefault();
+                break;
+            case OPEN_PAGE:
+                player.setRecovery();
+                NavigationHelper.playOnMainPlayer(context,
+                        Objects.requireNonNull(player.getPlayQueue()), true);
+                break;
+            case CLOSE:
+                // set package to this app's package to prevent the intent from being seen outside
+                context.sendBroadcast(new Intent(VideoDetailFragment.ACTION_HIDE_MAIN_PLAYER)
+                        .setPackage(App.PACKAGE_NAME));
+                break;
+            default:
+                // the others only exist in MainPlayerUi
+                break;
+        }
+    }
+
+    @Override
+    public boolean onControlHeld(@NonNull final PlayerControl control) {
+        return false;
     }
 
     public boolean onKeyDown(final int keyCode) {
@@ -1543,7 +1006,7 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
             case KeyEvent.KEYCODE_DPAD_DOWN:
             case KeyEvent.KEYCODE_DPAD_RIGHT:
             case KeyEvent.KEYCODE_DPAD_CENTER:
-                if ((binding.getRoot().hasFocus() && !binding.playbackControlRoot.hasFocus())
+                if ((binding.getRoot().hasFocus() && !binding.controls.hasFocus())
                         || isAnyListViewOpen()) {
                     // do not interfere with focus in playlist and play queue etc.
                     break;
@@ -1556,7 +1019,7 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
                 if (isControlsVisible()) {
                     hideControls(DEFAULT_CONTROLS_DURATION, DPAD_CONTROLS_HIDE_TIME);
                 } else {
-                    binding.playPauseButton.requestFocus();
+                    overlay.focusPlayButton();
                     showControlsThenHide();
                     showSystemUIPartially();
                     return true;
@@ -1568,39 +1031,48 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
 
         return false;
     }
+    //endregion
 
-    private void onMoreOptionsClicked() {
-        if (DEBUG) {
-            Log.d(TAG, "onMoreOptionsClicked() called");
+
+    /*//////////////////////////////////////////////////////////////////////////
+    // Tapping one side of the video twice
+    //////////////////////////////////////////////////////////////////////////*/
+    //region Tapping one side of the video twice
+
+    @Override
+    public int directionFor(@NonNull final DisplayPortion portion) {
+        if (player.exoPlayerIsNull()) {
+            // Abort seeking
+            playerGestureListener.endMultiDoubleTap();
+            return 0;
         }
-
-        final boolean isMoreControlsVisible =
-                binding.secondaryControls.getVisibility() == View.VISIBLE;
-
-        animateRotation(binding.moreOptionsButton, DEFAULT_CONTROLS_DURATION,
-                isMoreControlsVisible ? 0 : 180);
-        animate(binding.secondaryControls, !isMoreControlsVisible, DEFAULT_CONTROLS_DURATION,
-                AnimationType.SLIDE_AND_ALPHA, 0, () -> {
-                    // Fix for a ripple effect on background drawable.
-                    // When view returns from GONE state it takes more milliseconds than returning
-                    // from INVISIBLE state. And the delay makes ripple background end to fast
-                    if (isMoreControlsVisible) {
-                        binding.secondaryControls.setVisibility(View.INVISIBLE);
-                    }
-                });
-        showControls(DEFAULT_CONTROLS_DURATION);
+        if (portion == DisplayPortion.LEFT) {
+            // Check if it's possible to rewind
+            // Small puffer to eliminate infinite rewind seeking
+            return player.getExoPlayer().getCurrentPosition() < 500L ? 0 : -1;
+        } else if (portion == DisplayPortion.RIGHT) {
+            // Check if it's possible to fast-forward
+            return player.getCurrentState() == STATE_COMPLETED
+                    || player.getExoPlayer().getCurrentPosition()
+                    >= player.getExoPlayer().getDuration() ? 0 : 1;
+        }
+        /* portion == DisplayPortion.MIDDLE */
+        return 0;
     }
 
-    private void onPlayWithKodiClicked() {
-        if (player.getCurrentMetadata() != null) {
-            player.pause();
-            KoreUtils.playWithKore(context, Uri.parse(player.getVideoUrl()));
-        }
+    @Override
+    public int secondsPerTap() {
+        return retrieveSeekDurationFromPreferences(player) / 1000;
     }
 
-    private void onOpenInBrowserClicked() {
-        player.getCurrentStreamInfo().ifPresent(streamInfo ->
-                ShareUtils.openUrlInBrowser(player.getContext(), streamInfo.getOriginalUrl()));
+    @Override
+    public void go(final boolean forward) {
+        playerGestureListener.keepInDoubleTapMode();
+        if (forward) {
+            player.fastForward();
+        } else {
+            player.fastRewind();
+        }
     }
     //endregion
 
@@ -1612,11 +1084,6 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
 
     protected void setResizeMode(@AspectRatioFrameLayout.ResizeMode final int resizeMode) {
         binding.surfaceView.setResizeMode(resizeMode);
-        binding.resizeTextView.setText(PlayerHelper.resizeTypeOf(context, resizeMode));
-    }
-
-    void onResizeClicked() {
-        setResizeMode(nextResizeModeAndSaveToPrefs(player, binding.surfaceView.getResizeMode()));
     }
 
     @Override
@@ -1686,6 +1153,16 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
 
     public PlayerBinding getBinding() {
         return binding;
+    }
+
+    @NonNull
+    public PlayerOverlayState getOverlay() {
+        return overlay;
+    }
+
+    @NonNull
+    protected static WindTunnelIcons icons() {
+        return WindTunnelIcons.INSTANCE;
     }
 
     public GestureDetector getGestureDetector() {

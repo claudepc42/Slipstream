@@ -95,4 +95,18 @@ class FlowFieldTest {
             for (y in 0..470 step 10) assertEquals(exact.at(line, y.toFloat()), quick.at(line, y.toFloat()), 1.5f)
         }
     }
+
+    @Test
+    fun `a line can be kept straight beside an obstacle`() {
+        val field = FlowField(200f, 300f)
+        field.setObstacles(listOf(Obstacle.circle(120f, 150f, 40f)), straight = 60f)
+        field.relax(400)
+        val lines = field.streamlines(floatArrayOf(40f, 60f, 70f))
+        for (sample in 0 until lines.samples) {
+            assertEquals(40f, lines.xs[0][sample], 0.5f)
+            assertEquals(60f, lines.xs[1][sample], 0.5f)
+        }
+        // the next one is pushed towards it, but stays on its side
+        assertTrue(lines.at(2, 150f) in 60.5f..69f)
+    }
 }

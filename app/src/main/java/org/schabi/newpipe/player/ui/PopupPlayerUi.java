@@ -1,7 +1,7 @@
 package org.schabi.newpipe.player.ui;
 
-import static android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 import static org.schabi.newpipe.MainActivity.DEBUG;
+import static org.schabi.newpipe.player.helper.PlayerHelper.formatSpeed;
 import static org.schabi.newpipe.player.helper.PlayerHelper.getMinimumVideoHeight;
 
 import android.animation.Animator;
@@ -10,7 +10,6 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.PixelFormat;
 import android.os.Build;
@@ -18,15 +17,17 @@ import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.LayoutInflater;
+import android.view.Menu;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.animation.AnticipateInterpolator;
-import android.widget.LinearLayout;
 
 import androidx.annotation.NonNull;
+import androidx.appcompat.view.ContextThemeWrapper;
+import androidx.appcompat.widget.PopupMenu;
 import androidx.core.content.ContextCompat;
 import androidx.core.math.MathUtils;
 
@@ -40,7 +41,10 @@ import org.schabi.newpipe.player.Player;
 import org.schabi.newpipe.player.gesture.BasePlayerGestureListener;
 import org.schabi.newpipe.player.gesture.PopupPlayerGestureListener;
 import org.schabi.newpipe.player.helper.PlayerHelper;
-import org.schabi.newpipe.util.DeviceUtils;
+import org.schabi.newpipe.windtunnel.Choice;
+
+import java.util.ArrayList;
+import java.util.List;
 
 public final class PopupPlayerUi extends VideoPlayerUi {
     private static final String TAG = PopupPlayerUi.class.getSimpleName();
@@ -58,6 +62,8 @@ public final class PopupPlayerUi extends VideoPlayerUi {
      * @see WindowManager.LayoutParams#FLAG_NOT_TOUCHABLE
      */
     private static final float MAXIMUM_OPACITY_ALLOWED_FOR_S_AND_HIGHER = 0.8f;
+
+    private static final float[] PLAYBACK_SPEEDS = {0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f};
 
     /*//////////////////////////////////////////////////////////////////////////
     // Popup player
@@ -90,7 +96,7 @@ public final class PopupPlayerUi extends VideoPlayerUi {
 
     public PopupPlayerUi(@NonNull final Player player,
                          @NonNull final PlayerBinding playerBinding) {
-        super(player, playerBinding);
+        super(player, playerBinding, true);
         windowManager = ContextCompat.getSystemService(context, WindowManager.class);
     }
 
@@ -124,9 +130,8 @@ public final class PopupPlayerUi extends VideoPlayerUi {
 
         checkPopupPositionBounds();
 
-        binding.loadingPanel.setMinimumWidth(popupLayoutParams.width);
-        binding.loadingPanel.setMinimumHeight(popupLayoutParams.height);
-
+        // there is no activity around this window that could look after what is drawn in it
+        PlayerOverlays.enterWindow(binding.getRoot());
         windowManager.addView(binding.getRoot(), popupLayoutParams);
         setupVideoSurfaceIfNeeded(); // now there is a parent, we can setup video surface
 
@@ -158,44 +163,6 @@ public final class PopupPlayerUi extends VideoPlayerUi {
         // Make sure video and text tracks are enabled if the screen is turned on (which should
         // always be the case), in the case user switched from background player to popup player
         player.useVideoAndSubtitles(player.isScreenOn());
-    }
-
-    @Override
-    protected void setupElementsVisibility() {
-        binding.fullScreenButton.setVisibility(View.VISIBLE);
-        binding.screenRotationButton.setVisibility(View.GONE);
-        binding.resizeTextView.setVisibility(View.GONE);
-        binding.getRoot().findViewById(R.id.metadataView).setVisibility(View.GONE);
-        binding.queueButton.setVisibility(View.GONE);
-        binding.segmentsButton.setVisibility(View.GONE);
-        binding.moreOptionsButton.setVisibility(View.GONE);
-        binding.topControls.setOrientation(LinearLayout.HORIZONTAL);
-        binding.primaryControls.getLayoutParams().width = WRAP_CONTENT;
-        binding.secondaryControls.setAlpha(1.0f);
-        binding.secondaryControls.setVisibility(View.VISIBLE);
-        binding.secondaryControls.setTranslationY(0);
-        binding.share.setVisibility(View.GONE);
-        binding.playWithKodi.setVisibility(View.GONE);
-        binding.openInBrowser.setVisibility(View.GONE);
-        binding.switchMute.setVisibility(View.GONE);
-        binding.playerCloseButton.setVisibility(View.GONE);
-        binding.topControls.bringToFront();
-        binding.topControls.setClickable(false);
-        binding.topControls.setFocusable(false);
-        binding.bottomControls.bringToFront();
-        // Workaround that UI elements are pushed off screen
-        binding.audioTrackTextView.setMaxWidth(DeviceUtils.dpToPx(48, context));
-        super.setupElementsVisibility();
-    }
-
-    @Override
-    protected void setupElementsSize(final Resources resources) {
-        setupElementsSize(
-                0,
-                0,
-                resources.getDimensionPixelSize(R.dimen.player_popup_controls_padding),
-                resources.getDimensionPixelSize(R.dimen.player_popup_buttons_padding)
-        );
     }
 
     @Override
@@ -441,8 +408,33 @@ public final class PopupPlayerUi extends VideoPlayerUi {
 
     @Override
     protected void onPlaybackSpeedClicked() {
-        playbackSpeedPopupMenu.show();
-        isSomePopupMenuVisible = true;
+        final List<Choice> choices = new ArrayList<>();
+        for (final float speed : PLAYBACK_SPEEDS) {
+            choices.add(choice(formatSpeed(speed), null, speed == player.getPlaybackSpeed(),
+                    () -> player.setPlaybackSpeed(speed)));
+        }
+        offer(R.string.playback_speed_control, choices);
+    }
+
+    /**
+     * Sheets need an activity, which there is none here.
+     */
+    @Override
+    protected void showChoices(@NonNull final String title, @NonNull final List<Choice> choices,
+                               @NonNull final Runnable onClosed) {
+        final PopupMenu menu = new PopupMenu(
+                new ContextThemeWrapper(context, R.style.WindTunnelTheme), binding.menuAnchor);
+        for (int i = 0; i < choices.size(); i++) {
+            final Choice choice = choices.get(i);
+            menu.getMenu().add(0, i, Menu.NONE, choice.getLabel())
+                    .setCheckable(choice.getChecked()).setChecked(choice.getChecked());
+        }
+        menu.setOnMenuItemClickListener(item -> {
+            choices.get(item.getItemId()).getOnPick().invoke();
+            return true;
+        });
+        menu.setOnDismissListener(ignored -> onClosed.run());
+        menu.show();
     }
     //endregion
 

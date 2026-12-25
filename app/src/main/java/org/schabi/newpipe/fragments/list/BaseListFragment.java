@@ -1,80 +1,78 @@
 package org.schabi.newpipe.fragments.list;
 
-import static org.schabi.newpipe.ktx.ViewUtils.animate;
-import static org.schabi.newpipe.ktx.ViewUtils.animateHideRecyclerViewAllowingScrolling;
-
-import android.content.Context;
 import android.content.SharedPreferences;
-import android.content.res.Resources;
 import android.os.Bundle;
 import android.util.Log;
-import android.view.Menu;
-import android.view.MenuInflater;
+import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.appcompat.app.ActionBar;
 import androidx.preference.PreferenceManager;
-import androidx.recyclerview.widget.GridLayoutManager;
-import androidx.recyclerview.widget.RecyclerView;
 
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.error.ErrorUtil;
 import org.schabi.newpipe.extractor.InfoItem;
+import org.schabi.newpipe.extractor.channel.ChannelInfoItem;
+import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem;
 import org.schabi.newpipe.extractor.stream.StreamInfoItem;
+import org.schabi.newpipe.extractor.stream.StreamType;
 import org.schabi.newpipe.fragments.BaseStateFragment;
-import org.schabi.newpipe.fragments.OnScrollBelowItemsListener;
-import org.schabi.newpipe.info_list.InfoListAdapter;
+import org.schabi.newpipe.info_list.InfoItems;
+import org.schabi.newpipe.info_list.InfoListEvents;
 import org.schabi.newpipe.info_list.ItemViewMode;
 import org.schabi.newpipe.info_list.dialog.InfoItemDialog;
 import org.schabi.newpipe.util.NavigationHelper;
-import org.schabi.newpipe.util.OnClickGesture;
 import org.schabi.newpipe.util.StateSaver;
 import org.schabi.newpipe.util.ThemeHelper;
-import org.schabi.newpipe.views.SuperScrollLayoutManager;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Queue;
-import java.util.function.Supplier;
 
+/**
+ * A page with a list of things from an online service. What it looks like is up to
+ * {@link #createPage()}; this class and its subclasses load the items and react to touches.
+ *
+ * @param <I> what is loaded first
+ * @param <N> what is loaded when the end of the list is reached
+ */
 public abstract class BaseListFragment<I, N> extends BaseStateFragment<I>
-        implements ListViewContract<I, N>, StateSaver.WriteRead,
+        implements ListViewContract<I, N>, StateSaver.WriteRead, InfoListEvents,
         SharedPreferences.OnSharedPreferenceChangeListener {
-    private static final int LIST_MODE_UPDATE_FLAG = 0x32;
     protected org.schabi.newpipe.util.SavedState savedState;
 
     private boolean useDefaultStateSaving = true;
-    private int updateFlags = 0;
 
-    /*//////////////////////////////////////////////////////////////////////////
-    // Views
-    //////////////////////////////////////////////////////////////////////////*/
-
-    protected InfoListAdapter infoListAdapter;
-    protected RecyclerView itemsList;
-    private int focusedPosition = -1;
+    /** What is in the list. The page redraws itself when it changes. */
+    protected final InfoItems infoItems = new InfoItems();
 
     /*//////////////////////////////////////////////////////////////////////////
     // LifeCycle
     //////////////////////////////////////////////////////////////////////////*/
 
     @Override
-    public void onAttach(@NonNull final Context context) {
-        super.onAttach(context);
-
-        if (infoListAdapter == null) {
-            infoListAdapter = new InfoListAdapter(activity);
-        }
-    }
-
-    @Override
     public void onCreate(final Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setHasOptionsMenu(true);
+        infoItems.setViewMode(getItemViewMode());
         PreferenceManager.getDefaultSharedPreferences(activity)
                 .registerOnSharedPreferenceChangeListener(this);
     }
+
+    @Nullable
+    @Override
+    public View onCreateView(@NonNull final LayoutInflater inflater,
+                             @Nullable final ViewGroup container,
+                             @Nullable final Bundle savedInstanceState) {
+        return createPage();
+    }
+
+    /**
+     * @return the view that shows {@link #infoItems} and {@link #status}
+     */
+    @NonNull
+    protected abstract View createPage();
 
     @Override
     public void onDestroy() {
@@ -84,18 +82,6 @@ public abstract class BaseListFragment<I, N> extends BaseStateFragment<I>
         }
         PreferenceManager.getDefaultSharedPreferences(activity)
                 .unregisterOnSharedPreferenceChangeListener(this);
-    }
-
-    @Override
-    public void onResume() {
-        super.onResume();
-
-        if (updateFlags != 0) {
-            if ((updateFlags & LIST_MODE_UPDATE_FLAG) != 0) {
-                refreshItemViewMode();
-            }
-            updateFlags = 0;
-        }
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -115,18 +101,7 @@ public abstract class BaseListFragment<I, N> extends BaseStateFragment<I>
     @Override
     public String generateSuffix() {
         // Naive solution, but it's good for now (the items don't change)
-        return "." + infoListAdapter.getItemsList().size() + ".list";
-    }
-
-    private int getFocusedPosition() {
-        try {
-            final View focusedItem = itemsList.getFocusedChild();
-            final RecyclerView.ViewHolder itemHolder =
-                    itemsList.findContainingViewHolder(focusedItem);
-            return itemHolder.getBindingAdapterPosition();
-        } catch (final NullPointerException e) {
-            return -1;
-        }
+        return "." + infoItems.getItemsList().size() + ".list";
     }
 
     @Override
@@ -135,8 +110,7 @@ public abstract class BaseListFragment<I, N> extends BaseStateFragment<I>
             return;
         }
 
-        objectsToSave.add(infoListAdapter.getItemsList());
-        objectsToSave.add(getFocusedPosition());
+        objectsToSave.add(new ArrayList<>(infoItems.getItemsList()));
     }
 
     @Override
@@ -146,24 +120,7 @@ public abstract class BaseListFragment<I, N> extends BaseStateFragment<I>
             return;
         }
 
-        infoListAdapter.getItemsList().clear();
-        infoListAdapter.getItemsList().addAll((List<InfoItem>) savedObjects.poll());
-        restoreFocus((Integer) savedObjects.poll());
-    }
-
-    private void restoreFocus(final Integer position) {
-        if (position == null || position < 0) {
-            return;
-        }
-
-        itemsList.post(() -> {
-            final RecyclerView.ViewHolder focusedHolder =
-                    itemsList.findViewHolderForAdapterPosition(position);
-
-            if (focusedHolder != null) {
-                focusedHolder.itemView.requestFocus();
-            }
-        });
+        infoItems.restore((List<InfoItem>) savedObjects.poll());
     }
 
     @Override
@@ -183,66 +140,9 @@ public abstract class BaseListFragment<I, N> extends BaseStateFragment<I>
         }
     }
 
-    @Override
-    public void onStop() {
-        focusedPosition = getFocusedPosition();
-        super.onStop();
-    }
-
-    @Override
-    public void onStart() {
-        super.onStart();
-        restoreFocus(focusedPosition);
-    }
-
     /*//////////////////////////////////////////////////////////////////////////
-    // Init
+    // What the page asks for
     //////////////////////////////////////////////////////////////////////////*/
-
-    @Nullable
-    protected Supplier<View> getListHeaderSupplier() {
-        return null;
-    }
-
-    protected RecyclerView.LayoutManager getListLayoutManager() {
-        return new SuperScrollLayoutManager(activity);
-    }
-
-    protected RecyclerView.LayoutManager getGridLayoutManager() {
-        final Resources resources = activity.getResources();
-        int width = resources.getDimensionPixelSize(R.dimen.video_item_grid_thumbnail_image_width);
-        width += (24 * resources.getDisplayMetrics().density);
-        final int spanCount = Math.floorDiv(resources.getDisplayMetrics().widthPixels, width);
-        final GridLayoutManager lm = new GridLayoutManager(activity, spanCount);
-        lm.setSpanSizeLookup(infoListAdapter.getSpanSizeLookup(spanCount));
-        return lm;
-    }
-
-    /**
-     * Updates the item view mode based on user preference.
-     */
-    private void refreshItemViewMode() {
-        final ItemViewMode itemViewMode = getItemViewMode();
-        itemsList.setLayoutManager((itemViewMode == ItemViewMode.GRID)
-                ? getGridLayoutManager() : getListLayoutManager());
-        infoListAdapter.setItemViewMode(itemViewMode);
-        infoListAdapter.notifyDataSetChanged();
-    }
-
-    @Override
-    protected void initViews(final View rootView, final Bundle savedInstanceState) {
-        super.initViews(rootView, savedInstanceState);
-
-        itemsList = rootView.findViewById(R.id.items_list);
-        refreshItemViewMode();
-
-        final Supplier<View> listHeaderSupplier = getListHeaderSupplier();
-        if (listHeaderSupplier != null) {
-            infoListAdapter.setHeaderSupplier(listHeaderSupplier);
-        }
-
-        itemsList.setAdapter(infoListAdapter);
-    }
 
     protected void onItemSelected(final InfoItem selectedItem) {
         if (DEBUG) {
@@ -251,137 +151,35 @@ public abstract class BaseListFragment<I, N> extends BaseStateFragment<I>
     }
 
     @Override
-    protected void initListeners() {
-        super.initListeners();
-        infoListAdapter.setOnStreamSelectedListener(new OnClickGesture<>() {
-            @Override
-            public void selected(final StreamInfoItem selectedItem) {
-                onStreamSelected(selectedItem);
+    public void onPicked(@NonNull final InfoItem item) {
+        onItemSelected(item);
+        try {
+            if (item instanceof StreamInfoItem) {
+                NavigationHelper.openVideoDetailFragment(requireContext(), getFM(),
+                        item.getServiceId(), item.getUrl(), item.getName(), null, false);
+            } else if (item instanceof ChannelInfoItem) {
+                NavigationHelper.openChannelFragment(getFM(), item.getServiceId(),
+                        item.getUrl(), item.getName());
+            } else if (item instanceof PlaylistInfoItem) {
+                NavigationHelper.openPlaylistFragment(getFM(), item.getServiceId(),
+                        item.getUrl(), item.getName());
             }
-
-            @Override
-            public void held(final StreamInfoItem selectedItem) {
-                showInfoItemDialog(selectedItem);
-            }
-        });
-
-        infoListAdapter.setOnChannelSelectedListener(selectedItem -> {
-            try {
-                onItemSelected(selectedItem);
-                NavigationHelper.openChannelFragment(getFM(), selectedItem.getServiceId(),
-                        selectedItem.getUrl(), selectedItem.getName());
-            } catch (final Exception e) {
-                ErrorUtil.showUiErrorSnackbar(this, "Opening channel fragment", e);
-            }
-        });
-
-        infoListAdapter.setOnPlaylistSelectedListener(selectedItem -> {
-            try {
-                onItemSelected(selectedItem);
-                NavigationHelper.openPlaylistFragment(getFM(), selectedItem.getServiceId(),
-                        selectedItem.getUrl(), selectedItem.getName());
-            } catch (final Exception e) {
-                ErrorUtil.showUiErrorSnackbar(this, "Opening playlist fragment", e);
-            }
-        });
-
-        infoListAdapter.setOnCommentsSelectedListener(this::onItemSelected);
-
-        // Ensure that there is always a scroll listener (e.g. when rotating the device)
-        useNormalItemListScrollListener();
-    }
-
-    /**
-     * Removes all listeners and adds the normal scroll listener to the {@link #itemsList}.
-     */
-    protected void useNormalItemListScrollListener() {
-        if (DEBUG) {
-            Log.d(TAG, "useNormalItemListScrollListener called");
-        }
-        itemsList.clearOnScrollListeners();
-        itemsList.addOnScrollListener(new DefaultItemListOnScrolledDownListener());
-    }
-
-    /**
-     * Removes all listeners and adds the initial scroll listener to the {@link #itemsList}.
-     * <br/>
-     * Which tries to load more items when not enough are in the view (not scrollable)
-     * and more are available.
-     * <br/>
-     * Note: This method only works because "This callback will also be called if visible
-     * item range changes after a layout calculation. In that case, dx and dy will be 0."
-     * - which might be unexpected because no actual scrolling occurs...
-     * <br/>
-     * This listener will be replaced by DefaultItemListOnScrolledDownListener when
-     * <ul>
-     *     <li>the view was actually scrolled</li>
-     *     <li>the view is scrollable</li>
-     *     <li>no more items can be loaded</li>
-     * </ul>
-     */
-    protected void useInitialItemListLoadScrollListener() {
-        if (DEBUG) {
-            Log.d(TAG, "useInitialItemListLoadScrollListener called");
-        }
-        itemsList.clearOnScrollListeners();
-        itemsList.addOnScrollListener(new DefaultItemListOnScrolledDownListener() {
-            @Override
-            public void onScrolled(@NonNull final RecyclerView recyclerView,
-                                   final int dx, final int dy) {
-                super.onScrolled(recyclerView, dx, dy);
-
-                if (dy != 0) {
-                    log("Vertical scroll occurred");
-
-                    useNormalItemListScrollListener();
-                    return;
-                }
-                if (isLoading.get()) {
-                    log("Still loading data -> Skipping");
-                    return;
-                }
-                if (!hasMoreItems()) {
-                    log("No more items to load");
-
-                    useNormalItemListScrollListener();
-                    return;
-                }
-                if (itemsList.canScrollVertically(1)
-                        || itemsList.canScrollVertically(-1)) {
-                    log("View is scrollable");
-
-                    useNormalItemListScrollListener();
-                    return;
-                }
-
-                log("Loading more data");
-                loadMoreItems();
-            }
-
-            private void log(final String msg) {
-                if (DEBUG) {
-                    Log.d(TAG, "initItemListLoadScrollListener - " + msg);
-                }
-            }
-        });
-    }
-
-    class DefaultItemListOnScrolledDownListener extends OnScrollBelowItemsListener {
-        @Override
-        public void onScrolledDown(final RecyclerView recyclerView) {
-            onScrollToBottom();
+        } catch (final Exception e) {
+            ErrorUtil.showUiErrorSnackbar(this, "Opening " + item.getInfoType(), e);
         }
     }
 
-    private void onStreamSelected(final StreamInfoItem selectedItem) {
-        onItemSelected(selectedItem);
-        NavigationHelper.openVideoDetailFragment(requireContext(), getFM(),
-                selectedItem.getServiceId(), selectedItem.getUrl(), selectedItem.getName(),
-                null, false);
+    @Override
+    public void onHeld(@NonNull final InfoItem item) {
+        if (item instanceof StreamInfoItem
+                && ((StreamInfoItem) item).getStreamType() != StreamType.NONE) {
+            showInfoItemDialog((StreamInfoItem) item);
+        }
     }
 
-    protected void onScrollToBottom() {
-        if (hasMoreItems() && !isLoading.get()) {
+    @Override
+    public void onEndReached() {
+        if (!infoItems.getItemsList().isEmpty() && hasMoreItems() && !isLoading.get()) {
             loadMoreItems();
         }
     }
@@ -395,33 +193,8 @@ public abstract class BaseListFragment<I, N> extends BaseStateFragment<I>
     }
 
     /*//////////////////////////////////////////////////////////////////////////
-    // Menu
-    //////////////////////////////////////////////////////////////////////////*/
-
-    @Override
-    public void onCreateOptionsMenu(@NonNull final Menu menu,
-                                    @NonNull final MenuInflater inflater) {
-        if (DEBUG) {
-            Log.d(TAG, "onCreateOptionsMenu() called with: "
-                    + "menu = [" + menu + "], inflater = [" + inflater + "]");
-        }
-        super.onCreateOptionsMenu(menu, inflater);
-        final ActionBar supportActionBar = activity.getSupportActionBar();
-        if (supportActionBar != null) {
-            supportActionBar.setDisplayShowTitleEnabled(true);
-            supportActionBar.setDisplayHomeAsUpEnabled(!useAsFrontPage);
-        }
-    }
-
-    /*//////////////////////////////////////////////////////////////////////////
     // Load and handle
     //////////////////////////////////////////////////////////////////////////*/
-
-    @Override
-    protected void startLoading(final boolean forceLoad) {
-        useInitialItemListLoadScrollListener();
-        super.startLoading(forceLoad);
-    }
 
     protected abstract void loadMoreItems();
 
@@ -432,31 +205,14 @@ public abstract class BaseListFragment<I, N> extends BaseStateFragment<I>
     //////////////////////////////////////////////////////////////////////////*/
 
     @Override
-    public void showLoading() {
-        super.showLoading();
-        animateHideRecyclerViewAllowingScrolling(itemsList);
-    }
-
-    @Override
-    public void hideLoading() {
-        super.hideLoading();
-        animate(itemsList, true, 300);
-    }
-
-    @Override
     public void showEmptyState() {
         super.showEmptyState();
         showListFooter(false);
-        animateHideRecyclerViewAllowingScrolling(itemsList);
     }
 
     @Override
     public void showListFooter(final boolean show) {
-        itemsList.post(() -> {
-            if (infoListAdapter != null && itemsList != null) {
-                infoListAdapter.showFooter(show);
-            }
-        });
+        infoItems.showFooter(show);
     }
 
     @Override
@@ -468,14 +224,13 @@ public abstract class BaseListFragment<I, N> extends BaseStateFragment<I>
     public void handleError() {
         super.handleError();
         showListFooter(false);
-        animateHideRecyclerViewAllowingScrolling(itemsList);
     }
 
     @Override
     public void onSharedPreferenceChanged(final SharedPreferences sharedPreferences,
                                           final String key) {
-        if (getString(R.string.list_view_mode_key).equals(key)) {
-            updateFlags |= LIST_MODE_UPDATE_FLAG;
+        if (isAdded() && getString(R.string.list_view_mode_key).equals(key)) {
+            infoItems.setViewMode(getItemViewMode());
         }
     }
 

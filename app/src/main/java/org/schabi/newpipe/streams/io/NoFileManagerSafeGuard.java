@@ -6,9 +6,9 @@ import android.os.Build;
 import android.util.Log;
 
 import androidx.activity.result.ActivityResultLauncher;
-import androidx.appcompat.app.AlertDialog;
 
 import org.schabi.newpipe.R;
+import org.schabi.newpipe.windtunnel.TunnelDialogs;
 
 /**
  * Helper for when no file-manager/activity was found.
@@ -38,12 +38,7 @@ public final class NoFileManagerSafeGuard {
                     context.getString(R.string.downloads_storage_use_saf_title));
         }
 
-
-        new AlertDialog.Builder(context)
-                .setTitle(R.string.no_app_to_open_intent)
-                .setMessage(message)
-                .setPositiveButton(R.string.ok, null)
-                .show();
+        TunnelDialogs.tell(context, context.getString(R.string.no_app_to_open_intent), message);
     }
 
     /**

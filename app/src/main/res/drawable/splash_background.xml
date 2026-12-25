@@ -1,12 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/wind_tunnel_deep" />
 
     <item
-        android:drawable="@color/light_youtube_primary_color"/>
-
-    <item>
-        <bitmap
-            android:src="@drawable/ic_newpipe_triangle_white"
-            android:gravity="center_vertical|center_horizontal" />
-    </item>
+        android:width="150dp"
+        android:height="150dp"
+        android:drawable="@drawable/splash_foreground"
+        android:gravity="center" />
 </layer-list>

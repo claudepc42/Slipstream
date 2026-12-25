@@ -1,12 +1,8 @@
 package org.schabi.newpipe.fragments;
 
-import static org.schabi.newpipe.ktx.ViewUtils.animate;
-
 import android.os.Bundle;
 import android.util.Log;
 import android.view.View;
-import android.widget.ProgressBar;
-import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -16,12 +12,11 @@ import androidx.fragment.app.Fragment;
 import com.evernote.android.state.State;
 
 import org.schabi.newpipe.BaseFragment;
-import org.schabi.newpipe.R;
 import org.schabi.newpipe.error.ErrorInfo;
-import org.schabi.newpipe.error.ErrorPanelHelper;
 import org.schabi.newpipe.error.ErrorUtil;
 import org.schabi.newpipe.util.InfoCache;
 
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public abstract class BaseStateFragment<I> extends BaseFragment implements ViewContract<I> {
@@ -29,14 +24,8 @@ public abstract class BaseStateFragment<I> extends BaseFragment implements ViewC
     protected AtomicBoolean wasLoading = new AtomicBoolean();
     protected AtomicBoolean isLoading = new AtomicBoolean();
 
-    @Nullable
-    protected View emptyStateView;
-    @Nullable
-    protected TextView emptyStateMessageView;
-    @Nullable
-    private ProgressBar loadingProgressBar;
-
-    private ErrorPanelHelper errorPanelHelper;
+    /** What a page shows instead of its content, or on the way there. */
+    protected final PageStatus status = new PageStatus();
     @Nullable
     @State
     protected ErrorInfo lastPanelError = null;
@@ -61,27 +50,10 @@ public abstract class BaseStateFragment<I> extends BaseFragment implements ViewC
         }
     }
 
-    /*//////////////////////////////////////////////////////////////////////////
-    // Init
-    //////////////////////////////////////////////////////////////////////////*/
-
     @Override
-    protected void initViews(final View rootView, final Bundle savedInstanceState) {
-        super.initViews(rootView, savedInstanceState);
-        emptyStateView = rootView.findViewById(R.id.empty_state_view);
-        emptyStateMessageView = rootView.findViewById(R.id.empty_state_message);
-        loadingProgressBar = rootView.findViewById(R.id.loading_progress_bar);
-        errorPanelHelper = new ErrorPanelHelper(this, rootView, this::onRetryButtonClicked);
-    }
-
-    @Override
-    public void onDestroyView() {
-        super.onDestroyView();
-        if (errorPanelHelper != null) {
-            errorPanelHelper.dispose();
-        }
-        emptyStateView = null;
-        emptyStateMessageView = null;
+    public void setTitle(final String title) {
+        super.setTitle(title);
+        status.setTitle(title == null ? "" : title);
     }
 
     protected void onRetryButtonClicked() {
@@ -114,35 +86,23 @@ public abstract class BaseStateFragment<I> extends BaseFragment implements ViewC
 
     @Override
     public void showLoading() {
-        if (emptyStateView != null) {
-            animate(emptyStateView, false, 150);
-        }
-        if (loadingProgressBar != null) {
-            animate(loadingProgressBar, true, 400);
-        }
+        status.setLoading(true);
+        status.setEmpty(false);
         hideErrorPanel();
     }
 
     @Override
     public void hideLoading() {
-        if (emptyStateView != null) {
-            animate(emptyStateView, false, 150);
-        }
-        if (loadingProgressBar != null) {
-            animate(loadingProgressBar, false, 0);
-        }
+        status.setLoading(false);
+        status.setEmpty(false);
         hideErrorPanel();
     }
 
     @Override
     public void showEmptyState() {
         isLoading.set(false);
-        if (emptyStateView != null) {
-            animate(emptyStateView, true, 200);
-        }
-        if (loadingProgressBar != null) {
-            animate(loadingProgressBar, false, 0);
-        }
+        status.setLoading(false);
+        status.setEmpty(true);
         hideErrorPanel();
     }
 
@@ -157,13 +117,9 @@ public abstract class BaseStateFragment<I> extends BaseFragment implements ViewC
     @Override
     public void handleError() {
         isLoading.set(false);
+        status.setLoading(false);
+        status.setEmpty(false);
         InfoCache.getInstance().clearCache();
-        if (emptyStateView != null) {
-            animate(emptyStateView, false, 150);
-        }
-        if (loadingProgressBar != null) {
-            animate(loadingProgressBar, false, 0);
-        }
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -180,7 +136,7 @@ public abstract class BaseStateFragment<I> extends BaseFragment implements ViewC
             return;
         }
 
-        errorPanelHelper.showError(errorInfo);
+        status.setError(PageError.of(this, errorInfo, this::onRetryButtonClicked));
         lastPanelError = errorInfo;
     }
 
@@ -194,22 +150,20 @@ public abstract class BaseStateFragment<I> extends BaseFragment implements ViewC
             return;
         }
 
-        errorPanelHelper.showTextError(errorString);
+        status.setError(new PageError(errorString, List.of()));
     }
 
     protected void setEmptyStateMessage(@StringRes final int text) {
-        if (emptyStateMessageView != null) {
-            emptyStateMessageView.setText(text);
-        }
+        status.setEmptyMessage(text);
     }
 
     public final void hideErrorPanel() {
-        errorPanelHelper.hide();
+        status.setError(null);
         lastPanelError = null;
     }
 
     public final boolean isErrorPanelVisible() {
-        return errorPanelHelper.isVisible();
+        return status.getError() != null;
     }
 
     /**

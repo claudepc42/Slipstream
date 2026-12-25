@@ -1,33 +1,24 @@
 package org.schabi.newpipe.fragments.detail;
 
 import static org.schabi.newpipe.extractor.utils.Utils.isBlank;
-import static org.schabi.newpipe.util.text.TextLinkifier.SET_LINK_MOVEMENT_METHOD;
 
+import android.content.Context;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
-import android.text.method.LinkMovementMethod;
 import android.text.style.ClickableSpan;
 import android.text.style.StyleSpan;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.LinearLayout;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.StringRes;
-import androidx.appcompat.widget.TooltipCompat;
-import androidx.core.text.HtmlCompat;
-
-import com.google.android.material.chip.Chip;
 
 import org.schabi.newpipe.BaseFragment;
 import org.schabi.newpipe.R;
-import org.schabi.newpipe.databinding.FragmentDescriptionBinding;
-import org.schabi.newpipe.databinding.ItemMetadataBinding;
-import org.schabi.newpipe.databinding.ItemMetadataTagsBinding;
 import org.schabi.newpipe.extractor.Image;
 import org.schabi.newpipe.extractor.StreamingService;
 import org.schabi.newpipe.extractor.stream.Description;
@@ -37,22 +28,27 @@ import org.schabi.newpipe.util.image.ImageStrategy;
 import org.schabi.newpipe.util.text.TextLinkifier;
 
 import java.util.List;
+import java.util.stream.Collectors;
 
+import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
+import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
+import io.reactivex.rxjava3.schedulers.Schedulers;
 
-public abstract class BaseDescriptionFragment extends BaseFragment {
+public abstract class BaseDescriptionFragment extends BaseFragment implements DescriptionEvents {
     private final CompositeDisposable descriptionDisposables = new CompositeDisposable();
-    protected FragmentDescriptionBinding binding;
+    protected final DescriptionPageState page = new DescriptionPageState();
 
     @Override
     public View onCreateView(@NonNull final LayoutInflater inflater,
                              @Nullable final ViewGroup container,
                              @Nullable final Bundle savedInstanceState) {
-        binding = FragmentDescriptionBinding.inflate(inflater, container, false);
+        page.setFacts(List.of());
         setupDescription();
-        setupMetadata(inflater, binding.detailMetadataLayout);
-        addTagsMetadataItem(inflater, binding.detailMetadataLayout);
-        return binding.getRoot();
+        setupMetadata();
+        page.setTags(getTags().stream().sorted(String.CASE_INSENSITIVE_ORDER).distinct()
+                .collect(Collectors.toList()));
+        return DescriptionPages.create(this, page, this);
     }
 
     @Override
@@ -97,85 +93,40 @@ public abstract class BaseDescriptionFragment extends BaseFragment {
 
     /**
      * Add additional metadata to display.
-     * @param inflater LayoutInflater
-     * @param layout detailMetadataLayout
      */
-    protected abstract void setupMetadata(LayoutInflater inflater, LinearLayout layout);
+    protected abstract void setupMetadata();
 
     private void setupDescription() {
         final Description description = getDescription();
         if (Description.EMPTY_DESCRIPTION.equals(description)) {
-            binding.detailDescriptionView.setVisibility(View.GONE);
-            binding.detailSelectDescriptionButton.setVisibility(View.GONE);
+            page.setText(null);
             return;
         }
-
-        // start with disabled state. This also loads description content (!)
-        disableDescriptionSelection();
-
-        binding.detailSelectDescriptionButton.setOnClickListener(v -> {
-            if (binding.detailDescriptionNoteView.getVisibility() == View.VISIBLE) {
-                disableDescriptionSelection();
-            } else {
-                // enable selection only when button is clicked to prevent flickering
-                enableDescriptionSelection();
-            }
-        });
+        // finding the links in a long text takes a moment
+        final Context context = requireContext();
+        descriptionDisposables.add(Single.fromCallable(() -> TextLinkifier.linkify(context,
+                        description, getService(), getStreamUrl(), descriptionDisposables))
+                .subscribeOn(Schedulers.computation())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(page::setText, throwable -> page.setText(description.content())));
     }
 
-    private void enableDescriptionSelection() {
-        binding.detailDescriptionNoteView.setVisibility(View.VISIBLE);
-        binding.detailDescriptionView.setTextIsSelectable(true);
-
-        final String buttonLabel = getString(R.string.description_select_disable);
-        binding.detailSelectDescriptionButton.setContentDescription(buttonLabel);
-        TooltipCompat.setTooltipText(binding.detailSelectDescriptionButton, buttonLabel);
-        binding.detailSelectDescriptionButton.setImageResource(R.drawable.ic_close);
-    }
-
-    private void disableDescriptionSelection() {
-        // show description content again, otherwise some links are not clickable
-        TextLinkifier.fromDescription(binding.detailDescriptionView, getDescription(),
-                HtmlCompat.FROM_HTML_MODE_LEGACY, getService(), getStreamUrl(),
-                descriptionDisposables, SET_LINK_MOVEMENT_METHOD);
-
-        binding.detailDescriptionNoteView.setVisibility(View.GONE);
-        binding.detailDescriptionView.setTextIsSelectable(false);
-
-        final String buttonLabel = getString(R.string.description_select_enable);
-        binding.detailSelectDescriptionButton.setContentDescription(buttonLabel);
-        TooltipCompat.setTooltipText(binding.detailSelectDescriptionButton, buttonLabel);
-        binding.detailSelectDescriptionButton.setImageResource(R.drawable.ic_select_all);
-    }
-
-    protected void addMetadataItem(final LayoutInflater inflater,
-                                   final LinearLayout layout,
-                                   final boolean linkifyContent,
+    /**
+     * @param linkifyContent whether there may be links in it
+     * @param type           what it is about
+     * @param content        nothing is added if this is blank
+     */
+    protected void addMetadataItem(final boolean linkifyContent,
                                    @StringRes final int type,
-                                   @NonNull final String content) {
+                                   @Nullable final String content) {
         if (isBlank(content)) {
             return;
         }
-
-        final ItemMetadataBinding itemBinding =
-                ItemMetadataBinding.inflate(inflater, layout, false);
-
-        itemBinding.metadataTypeView.setText(type);
-        itemBinding.metadataTypeView.setOnLongClickListener(v -> {
-            ShareUtils.copyToClipboard(requireContext(), content);
-            return true;
-        });
-
-        if (linkifyContent) {
-            TextLinkifier.fromPlainText(itemBinding.metadataContentView, content, null, null,
-                    descriptionDisposables, SET_LINK_MOVEMENT_METHOD);
-        } else {
-            itemBinding.metadataContentView.setText(content);
-        }
-
-        itemBinding.metadataContentView.setClickable(true);
-
-        layout.addView(itemBinding.getRoot());
+        final CharSequence value = linkifyContent ? TextLinkifier.linkify(requireContext(),
+                Description.of(content, Description.Type.PLAIN_TEXT), null, null,
+                descriptionDisposables) : content;
+        page.add(new Fact(getString(type), value,
+                () -> ShareUtils.copyToClipboard(requireContext(), content)));
     }
 
     private String imageSizeToText(final int heightOrWidth) {
@@ -186,18 +137,12 @@ public abstract class BaseDescriptionFragment extends BaseFragment {
         }
     }
 
-    protected void addImagesMetadataItem(final LayoutInflater inflater,
-                                         final LinearLayout layout,
-                                         @StringRes final int type,
+    protected void addImagesMetadataItem(@StringRes final int type,
                                          final List<Image> images) {
         final String preferredImageUrl = ImageStrategy.choosePreferredImage(images);
         if (preferredImageUrl == null) {
             return; // null will be returned in case there is no image
         }
-
-        final ItemMetadataBinding itemBinding =
-                ItemMetadataBinding.inflate(inflater, layout, false);
-        itemBinding.metadataTypeView.setText(type);
 
         final SpannableStringBuilder urls = new SpannableStringBuilder();
         for (final Image image : images) {
@@ -237,39 +182,20 @@ public abstract class BaseDescriptionFragment extends BaseFragment {
             }
         }
 
-        itemBinding.metadataContentView.setText(urls);
-        itemBinding.metadataContentView.setMovementMethod(LinkMovementMethod.getInstance());
-        layout.addView(itemBinding.getRoot());
+        page.add(new Fact(getString(type), urls,
+                () -> ShareUtils.copyToClipboard(requireContext(), preferredImageUrl)));
     }
 
-    private void addTagsMetadataItem(final LayoutInflater inflater, final LinearLayout layout) {
-        final List<String> tags = getTags();
-
-        if (!tags.isEmpty()) {
-            final var itemBinding = ItemMetadataTagsBinding.inflate(inflater, layout, false);
-
-            tags.stream().sorted(String.CASE_INSENSITIVE_ORDER).forEach(tag -> {
-                final Chip chip = (Chip) inflater.inflate(R.layout.chip,
-                        itemBinding.metadataTagsChips, false);
-                chip.setText(tag);
-                chip.setOnClickListener(this::onTagClick);
-                chip.setOnLongClickListener(this::onTagLongClick);
-                itemBinding.metadataTagsChips.addView(chip);
-            });
-
-            layout.addView(itemBinding.getRoot());
-        }
-    }
-
-    private void onTagClick(final View chip) {
+    @Override
+    public void onTag(@NonNull final String tag) {
         if (getParentFragment() != null) {
             NavigationHelper.openSearchFragment(getParentFragment().getParentFragmentManager(),
-                    getServiceId(), ((Chip) chip).getText().toString());
+                    getServiceId(), tag);
         }
     }
 
-    private boolean onTagLongClick(final View chip) {
-        ShareUtils.copyToClipboard(requireContext(), ((Chip) chip).getText().toString());
-        return true;
+    @Override
+    public void onTagHeld(@NonNull final String tag) {
+        ShareUtils.copyToClipboard(requireContext(), tag);
     }
 }
